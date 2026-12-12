@@ -249,6 +249,7 @@ export const GameButton = styled.button`
 export const CanvasBoardWrapper = styled.div`
     position: relative;
     height: 100vh;
+    overflow: hidden;
 `;
 
 export const CanvasBoard = styled.canvas`

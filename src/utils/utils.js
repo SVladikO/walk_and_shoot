@@ -35,6 +35,10 @@ export function isInRange(num, min, max) {
  * @returns {boolean}
  */
 export function isOnBlock(objX, objY, objRadius) {
+    // In the game walls are grid cells: look only at the cells around the point.
+    if (game.grid) {
+        return game.grid.hasBlockInRect(objX - objRadius, objY - objRadius, objX + objRadius, objY + objRadius);
+    }
     const rect = game.rectanglesForActiveBoard.find(rec => {
         const [x, y, width, height] = rec;
         const minX = x - objRadius;

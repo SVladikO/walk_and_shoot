@@ -171,7 +171,7 @@ const PlayRoomPage = () => {
  * Read player stats from the game loop for the HUD.
  */
 function useUserStats() {
-    const [stats, setStats] = useState({health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null});
+    const [stats, setStats] = useState({health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null, targetsLeft: 0});
 
     useEffect(() => {
         const id = setInterval(() => {
@@ -183,6 +183,7 @@ function useUserStats() {
                     maxHealth: user.maxHealth,
                     bulletAmount: user.bulletAmount,
                     weaponType: user.weapon.type,
+                    targetsLeft: (game.enemies || []).filter(enemy => enemy.isTarget).length,
                 };
                 const changed = Object.keys(next).some(key => next[key] !== prev[key]);
                 return changed ? next : prev;
@@ -205,7 +206,7 @@ const Header = ({level}) => {
     const dispatch = useDispatch();
     const {selectedLevel} = useSelector(state => state.app);
     const avatarRef = useRef(null);
-    const {health, maxHealth, bulletAmount, weaponType} = useUserStats();
+    const {health, maxHealth, bulletAmount, weaponType, targetsLeft} = useUserStats();
 
     useEffect(() => {
         const canvas = avatarRef.current;
@@ -219,7 +220,10 @@ const Header = ({level}) => {
             <LineGroup>
                 <Avatar ref={avatarRef}/>
                 <StatusPanel>
-                    <div>{level.isMission ? `MISSION ${level.levelIndex + 1}/${MISSION_LEVELS.length}` : `LEVEL ${selectedLevel + 1}`}</div>
+                    <div>
+                        {level.isMission ? `MISSION ${level.levelIndex + 1}/${MISSION_LEVELS.length}` : `LEVEL ${selectedLevel + 1}`}
+                        {level.isMission && <small> · GANGSTERS LEFT {targetsLeft}</small>}
+                    </div>
                     <HealthRow>
                         <Heart/>
                         <HealthBar $value={100 * health / maxHealth}/>

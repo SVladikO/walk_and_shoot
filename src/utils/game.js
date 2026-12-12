@@ -72,8 +72,12 @@ class Game {
         this.ctx.canvas.width = this.boardWidth;
         this.ctx.canvas.height = this.boardHeigh;
 
-        this.mousePositionX = 0;
+        this.mousePositionX = 0;   // world coordinates
         this.mousePositionY = 0;
+        this.screenMouseX = 0;     // screen coordinates
+        this.screenMouseY = 0;
+        this.camX = 0;
+        this.camY = 0;
 
         this.gameSpeed = gameSpeed;
         this.isUserSoundEnabled = isUserSoundEnabled;
@@ -101,17 +105,33 @@ class Game {
          * That's why we need this function.
          * @type {{screenStepY: number, screenStepX: number, getHorizontalSide(), getVerticalSide()}}
          */
-        this.screenMainCanvas = getScreen(this.getWidthLength(), this.getHeightLength());
+        // Cell size comes from the screen (one screen = 16 x 8 cells), the map may be bigger.
+        this.screenMainCanvas = getScreen(
+            window.innerWidth - distanceFromBorder * 2,
+            window.innerHeight - distanceFromBorder * 2,
+        );
         this.inPlay = true;
         this.isFinished = false;
         this.level = level;
         this.grid = createGrid({
             blockIds: level.blockIds,
+            cols: level.cols,
+            rows: level.rows,
             stepX: this.screenMainCanvas.screenStepX,
             stepY: this.screenMainCanvas.screenStepY,
             fromX: this.boardWidthFrom,
             fromY: this.boardHeightFrom,
         });
+
+        // World = map + border band. Bigger than the screen for big maps: the camera follows the player.
+        this.worldWidth = this.grid.width + distanceFromBorder * 2;
+        this.worldHeight = this.grid.height + distanceFromBorder * 2;
+        this.boardWidthTo = this.boardWidthFrom + this.grid.width;
+        this.boardHeightTo = this.boardHeightFrom + this.grid.height;
+        this.static_ctx.canvas.width = this.worldWidth;
+        this.static_ctx.canvas.height = this.worldHeight;
+        this.camX = 0;
+        this.camY = 0;
         this.footprints.clear();
         this.bodies = [];               // dead units other enemies can find
         this.stats = {shots: 0, hits: 0, kills: 0, animals: 0, bottles: 0};
@@ -124,15 +144,8 @@ class Game {
         this.user = getUser(userStartCoordinates.x, userStartCoordinates.y, undefined, level.userHealth);
         this.user.reloadGun();
         this.flyBullets = [];
-        this.rectangles = this.screenMainCanvas.getBoxes(level.blockIds);
-        this.rectanglesForStaticBoard = this.rectangles;
-        this.rectanglesForActiveBoard = this.rectangles.map(([x, y, xTo, yTo]) => (
-            [
-                x + this.boardWidthFrom,
-                y + this.boardHeightFrom,
-                xTo,
-                yTo
-            ]));
+        this.rectangles = this.grid.getBlockRects();
+        this.rectanglesForActiveBoard = this.rectangles;
 
         this.bottles = createBottles(level, this.grid);
         this.damageBoostUntil = 0;      // in play time (this.elapsed)
@@ -143,6 +156,7 @@ class Game {
         this.arenaSeed = level.blockIds.reduce((sum, id) => sum + id, 1);
 
         this.prepareStaticBoard()
+        this.updateCamera();
         this._addListeners();
 
         const self = this;
@@ -172,12 +186,33 @@ class Game {
     prepareStaticBoard() {
         this.clearCanvas(this.static_ctx);
         drawArena(this.static_ctx, {
-            width: this.boardWidth,
-            height: this.boardHeigh,
+            width: this.worldWidth,
+            height: this.worldHeight,
             border: distanceFromBorder,
             blocks: this.rectanglesForActiveBoard,
             seed: this.arenaSeed,
         });
+    }
+
+    /**
+     * Keep the player in the middle of the screen, without showing past the map edges.
+     * The static layer (world size) moves with CSS, the live layer draws with an offset.
+     */
+    updateCamera() {
+        const clamp = (value, max) => Math.max(0, Math.min(max, value));
+        this.camX = Math.round(clamp(this.user.x - this.boardWidth / 2, this.worldWidth - this.boardWidth));
+        this.camY = Math.round(clamp(this.user.y - this.boardHeigh / 2, this.worldHeight - this.boardHeigh));
+        this.static_canvas_board.style.transform = `translate(${-this.camX}px, ${-this.camY}px)`;
+        this.ctx.setTransform(1, 0, 0, 1, -this.camX, -this.camY);
+        // The mouse stays on the screen while the world moves under it.
+        this.mousePositionX = this.screenMouseX + this.camX;
+        this.mousePositionY = this.screenMouseY + this.camY;
+    }
+
+    /** Is a world point on the screen (with a margin)? */
+    isOnScreen(x, y, margin = 120) {
+        return x > this.camX - margin && x < this.camX + this.boardWidth + margin
+            && y > this.camY - margin && y < this.camY + this.boardHeigh + margin;
     }
 
     /**
@@ -281,6 +316,7 @@ class Game {
         if (!this.inPlay) {
             return
         }
+        this.updateCamera();
         this.clearCanvas(this.ctx);
 
         const now = performance.now();
@@ -316,6 +352,7 @@ class Game {
         drawBottles(this.ctx, this.bottles, this.user, now);
 
         const visibleEnemies = this.enemies
+            .filter(enemy => this.isOnScreen(enemy.x, enemy.y))
             .filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy);
 
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
@@ -348,26 +385,23 @@ class Game {
         }
     }
 
-    getWidthLength() {
-        return this.boardWidthTo - this.boardWidthFrom;
-    }
-
-    getHeightLength() {
-        return this.boardHeightTo - this.boardHeightFrom;
-    }
-
     clearCanvas(ctx) {
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.restore();
     }
 
     _addListeners() {
         const self = this;
 
         const onMouseOver = e => {
-            this.mousePositionX = e.clientX;
-            this.mousePositionY = e.clientY
+            this.screenMouseX = e.clientX;
+            this.screenMouseY = e.clientY;
+            this.mousePositionX = e.clientX + this.camX;
+            this.mousePositionY = e.clientY + this.camY;
             // Hand cursor over a bottle the player can take.
-            const bottle = this.bottles && getBottleAt(this.bottles, e.clientX, e.clientY);
+            const bottle = this.bottles && getBottleAt(this.bottles, this.mousePositionX, this.mousePositionY);
             this.canvas_board.style.cursor = bottle && isInReach(bottle, this.user) ? 'pointer' : '';
         }
 
@@ -389,7 +423,7 @@ class Game {
             if (e.target.tagName !== 'CANVAS' || !self.inPlay) {
                 return;
             }
-            if (self.tryTakeBottle(e.clientX, e.clientY)) {
+            if (self.tryTakeBottle(e.clientX + self.camX, e.clientY + self.camY)) {
                 return;
             }
             if (self.isAutoShoot) {

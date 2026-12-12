@@ -46,8 +46,8 @@ export default class Bullet {
         }
 
         const _isOnBlock = isOnBlock(this.lastX, this.lastY, style.bullet.radius);
-        const _isOutOfX = isOutOfRange(this.lastX, 0, game.canvas_board.width)
-        const _isOutY = isOutOfRange(this.lastY, 0, game.canvas_board.height)
+        const _isOutOfX = isOutOfRange(this.lastX, 0, game.worldWidth)
+        const _isOutY = isOutOfRange(this.lastY, 0, game.worldHeight)
 
         this.isKickedBox = _isOnBlock;
         this.isDead = _isOnBlock || _isOutOfX || _isOutY;

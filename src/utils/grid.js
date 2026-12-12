@@ -1,19 +1,44 @@
 /**
- * The board is a fixed 16 x 8 grid (see screen.js). Blocks occupy whole cells,
+ * The map is a grid of cols x rows cells (16 x 8 is one screen). Blocks occupy whole cells,
  * so path finding for enemies is a simple BFS over free cells.
  */
-export const GRID_COLS = 16;
-export const GRID_ROWS = 8;
-
-export function createGrid({blockIds, stepX, stepY, fromX, fromY}) {
+export function createGrid({blockIds, cols = 16, rows = 8, stepX, stepY, fromX, fromY}) {
+    const GRID_COLS = cols;
+    const GRID_ROWS = rows;
     const blocked = new Set(blockIds);
 
     const clampCol = c => Math.max(0, Math.min(GRID_COLS - 1, c));
     const clampRow = r => Math.max(0, Math.min(GRID_ROWS - 1, r));
 
     const grid = {
+        cols,
+        rows,
         stepX,
         stepY,
+        width: cols * stepX,
+        height: rows * stepY,
+
+        /** Wall rectangles [x, y, width, height] in world coordinates. */
+        getBlockRects() {
+            return [...blocked].map(index => [
+                fromX + (index % GRID_COLS) * stepX,
+                fromY + Math.floor(index / GRID_COLS) * stepY,
+                stepX,
+                stepY,
+            ]);
+        },
+
+        /** Is any wall cell touching the rectangle? Fast replacement for scanning all walls. */
+        hasBlockInRect(x0, y0, x1, y1) {
+            const c0 = Math.floor((x0 - fromX) / stepX), c1 = Math.floor((x1 - fromX) / stepX);
+            const r0 = Math.floor((y0 - fromY) / stepY), r1 = Math.floor((y1 - fromY) / stepY);
+            for (let r = Math.max(0, r0); r <= Math.min(GRID_ROWS - 1, r1); r++) {
+                for (let c = Math.max(0, c0); c <= Math.min(GRID_COLS - 1, c1); c++) {
+                    if (blocked.has(r * GRID_COLS + c)) return true;
+                }
+            }
+            return false;
+        },
         isFree: index => index >= 0 && index < GRID_COLS * GRID_ROWS && !blocked.has(index),
 
         cellOf(x, y) {

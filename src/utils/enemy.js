@@ -378,9 +378,10 @@ export class Enemy extends Unit {
         const grid = game.grid;
         if (this.patrolTarget === null) {
             const myCell = grid.cellOf(this.x, this.y);
-            const homeCol = this.home % 16, homeRow = Math.floor(this.home / 16);
+            const cols = grid.cols;
+            const homeCol = this.home % cols, homeRow = Math.floor(this.home / cols);
             const options = grid.neighbors(myCell).filter(cell =>
-                Math.abs(cell % 16 - homeCol) + Math.abs(Math.floor(cell / 16) - homeRow) <= 3);
+                Math.abs(cell % cols - homeCol) + Math.abs(Math.floor(cell / cols) - homeRow) <= 3);
             const fresh = options.filter(cell => cell !== this.prevCell);
             const pick = (fresh.length ? fresh : options);
             if (!pick.length) {
