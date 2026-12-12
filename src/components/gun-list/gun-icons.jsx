@@ -89,7 +89,45 @@ const Rocket = () => (
     </svg>
 );
 
+const Revolver = () => (
+    <svg viewBox="0 0 120 50" aria-hidden="true">
+        <path {...common} fill={RED} d="M24 22 h16 l-8 24 H18 l6 -16 l-4 -2 Z"/>
+        <rect {...common} x="34" y="12" width="26" height="16" rx="5" fill={CREAM}/>
+        <path {...common} fill="none" d="M40 14 v12 M47 14 v12 M54 14 v12"/>
+        <path {...common} fill={CREAM} d="M60 15 H108 V22 H60 Z"/>
+        <path {...common} fill={CREAM} d="M102 10 h4 v5 h-4 Z"/>
+        <path {...common} fill="none" d="M38 28 q2 8 -6 8"/>
+    </svg>
+);
+
+const Flamethrower = () => (
+    <svg viewBox="0 0 170 50" aria-hidden="true">
+        <rect {...common} x="10" y="22" width="34" height="22" rx="10" fill={RED}/>
+        <path {...common} fill={CREAM} d="M30 12 H96 V26 H30 Z"/>
+        <path {...common} fill={CREAM} d="M96 15 H140 V22 H96 Z"/>
+        <path {...common} fill={OUTLINE} d="M140 12 h10 v13 h-10 Z"/>
+        <path {...common} fill="#ffb347" d="M152 18 q10 -10 14 0 q-6 8 -14 0 Z"/>
+        <path {...common} fill={CREAM} d="M56 26 h12 l-4 14 h-11 Z"/>
+    </svg>
+);
+
+const LASER_RED = '#ff3b3b';
+
+const Laser = () => (
+    <svg viewBox="0 0 170 50" aria-hidden="true">
+        <path {...common} fill={CREAM} d="M4 20 L32 14 V30 L8 34 Z"/>
+        <path {...common} fill={CREAM} d="M32 10 H118 Q126 10 126 18 V30 H32 Z"/>
+        <rect {...common} x="44" y="17" width="66" height="6" rx="3" fill={LASER_RED}/>
+        <path {...common} fill={CREAM} d="M52 30 h14 l-5 14 h-13 Z"/>
+        <path {...common} fill={OUTLINE} d="M126 15 H158 V25 H126 Z"/>
+        <circle cx="160" cy="20" r="5" fill={LASER_RED} stroke={OUTLINE} strokeWidth="2"/>
+    </svg>
+);
+
 export const GUN_ICONS = {
+    [GUN_TYPE.REVOLVER]: Revolver,
+    [GUN_TYPE.FLAMETHROWER]: Flamethrower,
+    [GUN_TYPE.LASER]: Laser,
     [GUN_TYPE.SNIPER]: Sniper,
     [GUN_TYPE.MACHINE_GUN]: MachineGun,
     [GUN_TYPE.ROCKET]: Rocket,

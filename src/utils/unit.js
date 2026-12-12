@@ -152,8 +152,7 @@ export class Unit {
 
     reloadGun() {
         this.bulletAmount = this.weapon.reloadBulletAmount;
-        game.isUserSoundEnabled && this.unitType === UNIT_TYPE.USER && playSound(this.weapon.sound.reload, 0.4);
-        game.isEnemySoundEnabled && this.unitType === UNIT_TYPE.UNIT && playSound(this.weapon.sound.reload, 0.4);
+        playSound(this.weapon.sound.reload, 0.4);
     }
 
     /**
@@ -186,22 +185,20 @@ export class Unit {
 
         //Empty gun sound for no bullets.
         if (this.bulletAmount <= 0 && this.unitType === UNIT_TYPE.USER) {
-            game.isUserSoundEnabled && this.unitType === UNIT_TYPE.USER && playSound('./sound/gun-empty.mp3', 0.4)
-            game.isEnemySoundEnabled && this.unitType === UNIT_TYPE.UNIT && playSound('./sound/gun-empty.mp3', 0.4)
+            playSound('./sound/gun-empty.mp3', 0.4)
             return;
         }
 
         this.bulletAmount -= 1;
         this.lastShotAt = performance.now();
-        game.isUserSoundEnabled && this.unitType === UNIT_TYPE.USER && playSound(this.weapon.sound.shoot, .1);
-        game.isEnemySoundEnabled && this.unitType === UNIT_TYPE.UNIT && playSound(this.weapon.sound.shoot, .1);
+        playSound(this.weapon.sound.shoot, .1);
         const bullets = this.getBullets()
         this.showFireFromGunImage = 4;
         game.flyBullets = [...game.flyBullets, ...bullets];
 
         if (this.unitType === UNIT_TYPE.USER) {
             game.stats.shots += bullets.length;
-            game.makeNoise(this.x, this.y);   // enemies nearby hear the shot
+            game.makeNoise(this.x, this.y, this.weapon.soundDistance);   // enemies nearby hear the shot
         }
     }
 

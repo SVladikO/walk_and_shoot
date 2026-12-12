@@ -40,23 +40,35 @@ function ShootModeSwitch() {
 }
 
 /**
- * Header gun slots + fire mode switcher. Clicking a slot (or pressing 1-7) gives the player that gun.
+ * Header gun slots + fire mode switcher. Clicking a slot (or pressing 1-9, 0) gives the player that gun.
+ * Mission levels: only guns of this level are shown (levelGuns), the ones not taken yet are locked.
  */
-export default function GunList({weaponType, bulletAmount}) {
+export default function GunList({weaponType, bulletAmount, ownedGuns = [], levelGuns = null}) {
     return (
         <Wrapper>
             {WEAPONS.map((weapon, index) => {
+                if (levelGuns && !levelGuns.has(weapon.type)) {
+                    return null;
+                }
                 const Icon = GUN_ICONS[weapon.type];
                 const isActive = weapon.type === weaponType;
+                const isLocked = !ownedGuns.includes(weapon.type);
+                const stats = `damage ${weapon.damage}${weapon.splash ? ' + blast' : ''} · range ${weapon.maxDistance}`
+                    + ` · heard ${weapon.soundDistance} (${Math.round(weapon.soundDistance / 3)} through walls)`;
 
                 return (
                     <Slot
                         key={weapon.type}
                         $active={isActive}
-                        title={`${weapon.name} (${index + 1}) · damage ${weapon.damage}${weapon.splash ? ' + blast' : ''} · range ${weapon.maxDistance}`}
+                        $locked={isLocked}
+                        disabled={isLocked}
+                        title={isLocked
+                            ? `${weapon.name}: kill a gangster with this gun and take it`
+                            : `${weapon.name} (key ${(index + 1) % 10}) · ${stats}`}
+                        onMouseDown={e => e.preventDefault()}
                         onClick={() => game.setUserWeapon(weapon)}
                     >
-                        <KeyHint>{index + 1}</KeyHint>
+                        <KeyHint>{isLocked ? '🔒' : (index + 1) % 10}</KeyHint>
                         <Icon/>
                         {isActive && (
                             <Ammo $empty={bulletAmount <= 0}>{bulletAmount}/{weapon.reloadBulletAmount}</Ammo>

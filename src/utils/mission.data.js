@@ -1,4 +1,5 @@
 import {ENEMY_KIND} from './types';
+import {WEAPONS} from './gun';
 
 /**
  * Mission "Stop the Gangsters": 10 hand-made levels with a fixed layout.
@@ -21,8 +22,15 @@ import {ENEMY_KIND} from './types';
  *   onSpot   'hold' | 'chase'      - stays and shoots, or runs at you once it sees you
  *   scan     true                  - looks left and right while standing
  *   aggro    'sight' | 'hurt'      - 'hurt': ignores you until you hit it
+ *
+ * Guns: there are 10 guns (WEAPONS in gun.js, weakest first) and level N brings gun N.
+ * You start level N with guns 1..N-1. The gangsters there carry gun N-1 and the new gun N:
+ * kill one with the new gun and click his dropped gun when close to take it.
  */
-const {PISTOL, AK47, SHOTGUN, PLASMA, BOSS, TIGER, BEAR, ELEPHANT} = ENEMY_KIND;
+const {
+    PISTOL, REVOLVER, AK47, SHOTGUN, MACHINE_GUN, FLAMER, PLASMA, SNIPER, ROCKETEER, LASER, BOSS,
+    TIGER, BEAR, ELEPHANT,
+} = ENEMY_KIND;
 
 export const MISSION = {
     id: 'stop-the-gangsters',
@@ -58,7 +66,7 @@ export const MISSION_LEVELS = [
     },
     {
         name: 'Tiger Ravine',
-        brief: 'Tigers hunt in the ravine. They are fast but weak. Shoot before they reach you.',
+        brief: 'Tigers hunt in the ravine. One gangster carries a revolver: kill him and take it.',
         parTime: 80,
         scale: 1.5,
         map: [
@@ -77,13 +85,13 @@ export const MISSION_LEVELS = [
         ],
         units: {
             t: {kind: TIGER, facing: 'E'},
-            a: {kind: PISTOL, facing: 'N', scan: true},
+            a: {kind: REVOLVER, facing: 'N', scan: true},
             b: {kind: PISTOL, move: 'patrol', facing: 'W'},
         },
     },
     {
         name: 'Bear Hills',
-        brief: 'Bears roam the hills and the gang sends a hunter after you. Watch your back.',
+        brief: 'Bears roam the hills. The gang has AK-47s now: take one from a dead gangster.',
         parTime: 105,
         scale: 1.75,
         map: [
@@ -105,13 +113,13 @@ export const MISSION_LEVELS = [
         units: {
             B: {kind: BEAR, move: 'patrol'},
             a: {kind: AK47, facing: 'W', scan: true},
-            b: {kind: PISTOL, facing: 'S', onSpot: 'chase'},
-            c: {kind: PISTOL, move: 'patrol', facing: 'N'},
+            b: {kind: REVOLVER, facing: 'S', onSpot: 'chase'},
+            c: {kind: REVOLVER, move: 'patrol', facing: 'N'},
         },
     },
     {
         name: 'Elephant Crossing',
-        brief: 'Elephants are calm until you hurt them. Do not waste bullets on them.',
+        brief: 'Elephants are calm until you hurt them. Take a shotgun from the gang to stop them.',
         parTime: 140,
         scale: 2,
         map: [
@@ -136,12 +144,12 @@ export const MISSION_LEVELS = [
             E: {kind: ELEPHANT, move: 'patrol'},
             a: {kind: AK47, facing: 'S'},
             s: {kind: SHOTGUN, facing: 'W', onSpot: 'chase'},
-            p: {kind: PISTOL, move: 'patrol', facing: 'W'},
+            p: {kind: AK47, move: 'patrol', facing: 'W'},
         },
     },
     {
         name: 'Old Town',
-        brief: 'Narrow streets and corners. Shotgun gangsters wait around them.',
+        brief: 'Narrow streets and corners. Heavy gunners with machine guns hold the squares.',
         parTime: 160,
         scale: 2,
         map: [
@@ -164,13 +172,13 @@ export const MISSION_LEVELS = [
         ],
         units: {
             s: {kind: SHOTGUN, facing: 'N', onSpot: 'chase'},
-            k: {kind: AK47, move: 'patrol', facing: 'E'},
-            a: {kind: AK47, facing: 'W', scan: true},
+            k: {kind: SHOTGUN, move: 'patrol', facing: 'E'},
+            a: {kind: MACHINE_GUN, facing: 'W', scan: true},
         },
     },
     {
         name: 'Market Square',
-        brief: 'The gang hides among the stalls. Tigers escaped from a cage.',
+        brief: 'The gang hides among the stalls. Flamers burn everything close: keep your distance, then take a flamethrower.',
         parTime: 180,
         scale: 2.25,
         map: [
@@ -194,16 +202,16 @@ export const MISSION_LEVELS = [
             'p..........a................##..s...',
         ],
         units: {
-            a: {kind: AK47, facing: 'S', scan: true},
-            k: {kind: AK47, facing: 'W'},
+            a: {kind: MACHINE_GUN, facing: 'S', scan: true},
+            k: {kind: FLAMER, facing: 'W'},
             t: {kind: TIGER, move: 'patrol'},
-            p: {kind: PISTOL, move: 'patrol', facing: 'W'},
-            s: {kind: SHOTGUN, facing: 'N', onSpot: 'chase'},
+            p: {kind: MACHINE_GUN, move: 'patrol', facing: 'W'},
+            s: {kind: FLAMER, facing: 'N'},
         },
     },
     {
         name: 'Canyon Pass',
-        brief: 'One way through the canyon. A plasma gunner covers the exit.',
+        brief: 'One way through the canyon. Plasma gunners cover the exit: their guns are yours if they fall.',
         parTime: 225,
         scale: 2.5,
         map: [
@@ -230,15 +238,15 @@ export const MISSION_LEVELS = [
         ],
         units: {
             t: {kind: TIGER, facing: 'W'},
-            k: {kind: AK47, facing: 'W', scan: true},
-            a: {kind: AK47, facing: 'W'},
-            s: {kind: SHOTGUN, facing: 'W', onSpot: 'chase'},
+            k: {kind: PLASMA, facing: 'W', scan: true},
+            a: {kind: FLAMER, facing: 'W'},
+            s: {kind: FLAMER, facing: 'W'},
             q: {kind: PLASMA, facing: 'N'},
         },
     },
     {
         name: 'Gang Warehouse',
-        brief: 'Corridors full of shotguns. Listen: every shot you fire can be heard.',
+        brief: 'Long warehouse corridors and snipers watching them. Every shot you fire can be heard.',
         parTime: 250,
         scale: 2.5,
         map: [
@@ -264,15 +272,15 @@ export const MISSION_LEVELS = [
             '...........##............p.....#....a...',
         ],
         units: {
-            s: {kind: SHOTGUN, facing: 'W', onSpot: 'chase'},
-            k: {kind: AK47, facing: 'W', scan: true},
-            p: {kind: PISTOL, move: 'patrol', facing: 'E'},
-            a: {kind: AK47, facing: 'N'},
+            s: {kind: PLASMA, facing: 'W', onSpot: 'chase'},
+            k: {kind: SNIPER, facing: 'W', scan: true},
+            p: {kind: PLASMA, move: 'patrol', facing: 'E'},
+            a: {kind: SNIPER, facing: 'N'},
         },
     },
     {
         name: 'Hunting Camp',
-        brief: 'The gang hunts here. Bears and elephants are angry, and so are the hunters.',
+        brief: 'The gang hunts here with sniper rifles and rockets. Bears and elephants are angry too.',
         parTime: 300,
         scale: 2.75,
         map: [
@@ -302,13 +310,13 @@ export const MISSION_LEVELS = [
         units: {
             B: {kind: BEAR, move: 'patrol'},
             E: {kind: ELEPHANT, move: 'patrol'},
-            k: {kind: AK47, facing: 'W', scan: true},
-            q: {kind: PLASMA, facing: 'S'},
+            k: {kind: SNIPER, facing: 'W', scan: true},
+            q: {kind: ROCKETEER, facing: 'S'},
         },
     },
     {
         name: 'Boss Hideout',
-        brief: 'The gang boss hides in the last room. Take out his guards first.',
+        brief: 'The boss and his laser troopers hold the last room. Rockets cover the way in. Take a laser rifle and end this.',
         parTime: 360,
         scale: 3,
         map: [
@@ -338,11 +346,11 @@ export const MISSION_LEVELS = [
             '....................................s.........#.',
         ],
         units: {
-            k: {kind: AK47, facing: 'W', scan: true},
+            k: {kind: ROCKETEER, facing: 'W', scan: true},
             t: {kind: TIGER, facing: 'E'},
-            s: {kind: SHOTGUN, move: 'patrol', onSpot: 'chase'},
+            s: {kind: LASER, move: 'patrol', onSpot: 'chase'},
             X: {kind: BOSS, facing: 'S'},
-            g: {kind: PLASMA, facing: 'S'},
+            g: {kind: LASER, facing: 'S'},
         },
     },
 ];
@@ -387,6 +395,8 @@ export function getMissionLevel(levelIndex) {
         name: level.name,
         parTime: level.parTime,
         userHealth: MISSION.userHealth,
+        // guns of the earlier levels (level 1: the pistol)
+        startGuns: WEAPONS.slice(0, Math.max(1, levelIndex)).map(weapon => weapon.type),
         cols,
         rows,
         userStartIndex,

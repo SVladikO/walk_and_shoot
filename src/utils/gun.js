@@ -8,6 +8,7 @@ export const weapon_gun1 = {
     bulletAmount: 8,
     reloadBulletAmount: 8,
     maxDistance: 1000,
+    soundDistance: 350, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 2,
     sound: {
         reload: './sound/gun1_recharge.mp3',
@@ -27,6 +28,7 @@ export const weapon_gun2 = {
     bulletAmount: 30,
     reloadBulletAmount: 30,
     maxDistance: 1000,
+    soundDistance: 550, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 3,
     sound: {
         reload: './sound/gun1_recharge.mp3',
@@ -61,6 +63,7 @@ export const weapon_gun3 = {
     bulletAmount: 2,
     reloadBulletAmount: 2,
     maxDistance: 450,
+    soundDistance: 500, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 2.5,
     sound: {
         reload: './sound/gun3_recharge.mp3',
@@ -86,6 +89,7 @@ export const weapon_gun4 = {
     bulletAmount: 12,
     reloadBulletAmount: 12,
     maxDistance: 900,
+    soundDistance: 300, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 4,
     bulletSpeed: 0.75, // plasma orbs fly a bit slower, so they are easy to see
     sound: {
@@ -107,6 +111,7 @@ export const weapon_sniper = {
     bulletAmount: 5,
     reloadBulletAmount: 5,
     maxDistance: 1600,
+    soundDistance: 800, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 14,
     bulletSpeed: 2,
     sound: {
@@ -127,6 +132,7 @@ export const weapon_machine_gun = {
     bulletAmount: 60,
     reloadBulletAmount: 60,
     maxDistance: 800,
+    soundDistance: 600, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 5,
     sound: {
         reload: './sound/gun1_recharge.mp3',
@@ -146,9 +152,10 @@ export const weapon_rocket = {
     bulletAmount: 1,
     reloadBulletAmount: 1,
     maxDistance: 750,
+    soundDistance: 700, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 30,
     bulletSpeed: 0.6,
-    splash: {radius: 85, damage: 18},  // explosion: full damage in the middle, half at the edge
+    splash: {radius: 85, damage: 18, soundDistance: 800},  // explosion: full damage in the middle, half at the edge
     sound: {
         reload: './sound/gun3_recharge.mp3',
         shoot: './sound/gun3_shoot.mp3',
@@ -159,7 +166,95 @@ export const weapon_rocket = {
     shoot: (angle, getBullet) => ([getBullet(angle)]),
 }
 
+//revolver: few heavy rounds
+export const weapon_revolver = {
+    name: 'Revolver',
+    type: GUN_TYPE.REVOLVER,
+    fireRate: 400,
+    bulletAmount: 6,
+    reloadBulletAmount: 6,
+    maxDistance: 900,
+    soundDistance: 450, // enemies hear the shot this far (a wall between: 3 times less)
+    damage: 5,
+    sound: {
+        reload: './sound/gun1_recharge.mp3',
+        shoot: './sound/gun1_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => ([getBullet(angle)]),
+}
+
+//flamethrower: short range cloud of fire
+export const weapon_flamethrower = {
+    name: 'Flamethrower',
+    type: GUN_TYPE.FLAMETHROWER,
+    fireRate: 60,
+    bulletAmount: 90,
+    reloadBulletAmount: 90,
+    maxDistance: 260,
+    soundDistance: 200, // enemies hear the shot this far (a wall between: 3 times less)
+    damage: 1.5,
+    bulletSpeed: 0.8,
+    sound: {
+        reload: './sound/gun1_recharge.mp3',
+        shoot: './sound/gun2_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => [-1, 0, 1].map(i => getBullet(angle + i * 0.12 + (Math.random() - 0.5) * 0.1)),
+}
+
+//laser rifle: the strongest gun, instant-looking beam
+export const weapon_laser = {
+    name: 'Laser rifle',
+    type: GUN_TYPE.LASER,
+    fireRate: 450,
+    bulletAmount: 8,
+    reloadBulletAmount: 8,
+    maxDistance: 1400,
+    soundDistance: 250, // enemies hear the shot this far (a wall between: 3 times less)
+    damage: 20,
+    bulletSpeed: 3,
+    sound: {
+        reload: './sound/gun1_recharge.mp3',
+        shoot: './sound/gun2_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => ([getBullet(angle)]),
+}
+
+// Weaker copies for enemies: the same guns (same type, so they drop the real one),
+// but tuned so a burst or a rocket does not kill the player at once.
+export const enemy_revolver = {...weapon_revolver, damage: 3};
+export const enemy_machine_gun = {...weapon_machine_gun, damage: 2};
+export const enemy_flamethrower = {...weapon_flamethrower, damage: 0.3};
+export const enemy_sniper = {...weapon_sniper, damage: 9};
+export const enemy_rocket = {...weapon_rocket, damage: 10, splash: {radius: 85, damage: 8, soundDistance: 800}};
+
+/** How far a shot is heard: full distance in the open, a third through walls. */
+export const WALL_SOUND_FACTOR = 1 / 3;
+export const enemy_laser = {...weapon_laser, damage: 6};
+
+export const getWeaponByType = type => WEAPONS.find(weapon => weapon.type === type);
+
+/**
+ * All 10 guns from weakest to strongest. Keys 1-9 and 0 pick them.
+ * Mission level N brings gun N (see mission.data.js).
+ */
 export const WEAPONS = [
-    weapon_gun1, weapon_gun2, weapon_gun3, weapon_gun4,
-    weapon_sniper, weapon_machine_gun, weapon_rocket,
+    weapon_gun1,          // 1 Pistol
+    weapon_revolver,      // 2 Revolver
+    weapon_gun2,          // 3 AK-47
+    weapon_gun3,          // 4 Shotgun
+    weapon_machine_gun,   // 5 Machine gun
+    weapon_flamethrower,  // 6 Flamethrower
+    weapon_gun4,          // 7 Plasma gun
+    weapon_sniper,        // 8 Sniper rifle
+    weapon_rocket,        // 9 Rocket launcher
+    weapon_laser,         // 10 Laser rifle
 ];

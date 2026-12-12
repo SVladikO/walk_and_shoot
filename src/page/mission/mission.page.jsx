@@ -25,7 +25,8 @@ import {
 } from './mission.page.style';
 import {resetMissionProgress, selectMissionLevel} from '../../features/app.slice';
 import {getLevelIntel, getMissionLevel, MISSION, MISSION_LEVELS} from '../../utils/mission.data';
-import {ENEMY_KINDS} from '../../utils/enemy';
+import {ENEMY_KINDS, getEnemyGunTypes} from '../../utils/enemy';
+import {getWeaponByType} from '../../utils/gun';
 
 const MAP_WIDTH = 1000;
 const MAP_HEIGHT = 260;
@@ -77,6 +78,9 @@ export default function MissionPage() {
     const selectedProgress = missionProgress[selected];
     const intel = getLevelIntel(selected);
     const selectedLevel = getMissionLevel(selected);
+    const lootGuns = [...getEnemyGunTypes(selectedLevel.enemies)]
+        .filter(type => !selectedLevel.startGuns.includes(type))
+        .map(type => getWeaponByType(type).name);
 
     return (
         <Wrapper>
@@ -124,6 +128,10 @@ export default function MissionPage() {
                     <Subtitle>LEVEL {selected + 1}</Subtitle>
                     <DetailsTitle>{MISSION_LEVELS[selected].name}</DetailsTitle>
                     <Brief>{MISSION_LEVELS[selected].brief}</Brief>
+                    <Brief>
+                        <b>Guns:</b> {selectedLevel.startGuns.map(type => getWeaponByType(type).name).join(', ')}
+                        {lootGuns.length > 0 && <> · take from enemies: {lootGuns.join(', ')}</>}
+                    </Brief>
                     <Chips>
                         {Object.entries(intel).map(([kind, count]) => (
                             <Chip key={kind} $animal={ENEMY_KINDS[kind].isAnimal}>

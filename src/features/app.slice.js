@@ -10,8 +10,7 @@ const defaultState = {
     gameSpeed: 2,
     isUserDead: false,
     isGamePaused: false,
-    isUserSoundEnabled: false,
-    isEnemySoundEnabled: false,
+    shootVolume: 0,   // 0 - 10, 0 = no shot sounds
     isBulletFlyLimited: true,
     isShowSettings: false,
     isUserControlBulletDirection: false,
@@ -26,7 +25,13 @@ const defaultState = {
 }
 
 // Saved state may come from an older version: fill in new fields from defaults.
-const state = {...defaultState, ...LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app};
+const saved = LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app || {};
+const {isUserSoundEnabled, isEnemySoundEnabled, ...savedState} = saved;
+const state = {...defaultState, ...savedState};
+// Old on/off sound switches become a volume: sound was on -> normal volume.
+if (saved.shootVolume === undefined && (isUserSoundEnabled || isEnemySoundEnabled)) {
+    state.shootVolume = 5;
+}
 
 /** Better run: more stars, then faster. */
 const isBetter = (run, best) => !best || run.stars > best.stars || (run.stars === best.stars && run.time < best.time);
@@ -66,21 +71,10 @@ const appSlice = createSlice({
         resetMissionProgress: state => {
             state.missionProgress = {};
         },
-        enableUserSound: state => {
-            game.isUserSoundEnabled = true;
-            state.isUserSoundEnabled = true;
-        },
-        disableUserSound: state => {
-            game.isUserSoundEnabled = false;
-            state.isUserSoundEnabled = false;
-        },
-        enableEnemySound: state => {
-            game.isEnemySoundEnabled = true;
-            state.isEnemySoundEnabled = true;
-        },
-        disableEnemySound: state => {
-            game.isEnemySoundEnabled = false;
-            state.isEnemySoundEnabled = false;
+        setShootVolume: (state, {payload}) => {
+            const volume = Math.max(0, Math.min(10, Math.round(payload)));
+            state.shootVolume = volume;
+            game.shootVolume = volume;
         },
         increaseGameSpeed: state => {
             state.gameSpeed += 1;
@@ -137,13 +131,12 @@ const appSlice = createSlice({
 })
 export const {
     setSelectedLevel,
+    setShootVolume,
     selectMissionLevel,
     recordMissionAttempt,
     recordMissionFail,
     recordMissionWin,
     resetMissionProgress,
-    enableUserSound,
-    disableUserSound,
     openSettings,
     closeSettings,
     setIsUserDead,
@@ -152,8 +145,6 @@ export const {
     setLevelForEdit,
     increaseGameSpeed,
     decreaseGameSpeed,
-    enableEnemySound,
-    disableEnemySound,
     setIsBulletFlyLimited,
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,

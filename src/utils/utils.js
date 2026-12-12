@@ -77,10 +77,18 @@ export function showGameOver(game) {
     }
 }
 
+/**
+ * Play a gun sound. `volume` is the sound's own loudness; the "Shot volume" setting
+ * (0-10, 5 = normal) scales it, 0 mutes all shots.
+ */
 export function playSound(src, volume = 0.2) {
+    const level = game.shootVolume ?? 0;
+    if (level <= 0) {
+        return;
+    }
     const audio = new Audio(src);
-    audio.volume = volume;
-    audio.play()
+    audio.volume = Math.min(1, volume * level / 5);
+    audio.play().catch(() => {});   // the browser may block sound until the first click
 }
 
 export function changeUserHealth() {

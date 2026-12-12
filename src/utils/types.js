@@ -6,6 +6,9 @@ export const GUN_TYPE = {
     SNIPER: 'SNIPER',
     MACHINE_GUN: 'MACHINE_GUN',
     ROCKET: 'ROCKET',
+    REVOLVER: 'REVOLVER',
+    FLAMETHROWER: 'FLAMETHROWER',
+    LASER: 'LASER',
 }
 
 export const UNIT_TYPE = {
@@ -31,6 +34,12 @@ export const ENEMY_KIND = {
     AK47: 'AK47',
     SHOTGUN: 'SHOTGUN',
     PLASMA: 'PLASMA',
+    REVOLVER: 'REVOLVER',
+    MACHINE_GUN: 'MACHINE_GUN',
+    FLAMER: 'FLAMER',
+    SNIPER: 'SNIPER',
+    ROCKETEER: 'ROCKETEER',
+    LASER: 'LASER',
     BOSS: 'BOSS',
     TIGER: 'TIGER',
     BEAR: 'BEAR',

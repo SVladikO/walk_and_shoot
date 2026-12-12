@@ -130,6 +130,62 @@ export const GUNS = {
             fillStroke(ctx, '#8ae8ff', 1.5);
         },
     },
+    [GUN_TYPE.REVOLVER]: {
+        muzzle: 20,
+        support: 2,
+        flashSize: 15,
+        tracer: {length: 16, width: 3.4},
+        draw(ctx) {
+            part(ctx, -3, 0, 9, 7, WOOD_DARK, 2.5);      // grip
+            ctx.beginPath();
+            ctx.arc(7, 0, 5, 0, Math.PI * 2);            // cylinder
+            fillStroke(ctx, METAL_LIGHT, 1.5);
+            part(ctx, 10, 0, 11, 3.5, METAL, 1);         // barrel
+        },
+    },
+    [GUN_TYPE.FLAMETHROWER]: {
+        muzzle: 40,
+        support: 20,
+        flashSize: 14,
+        effect: 'flame',
+        projectile: 'flame',
+        tracer: {length: 14, width: 9},
+        draw(ctx) {
+            ctx.beginPath();
+            ctx.arc(-6, 8, 6, 0, Math.PI * 2);           // fuel tank on the side
+            fillStroke(ctx, '#c9361f', 1.5);
+            part(ctx, -12, 0, 22, 8, METAL, 3);          // body
+            part(ctx, 10, 0, 26, 4, METAL_LIGHT, 1.5);   // nozzle pipe
+            part(ctx, 34, 0, 6, 6, METAL, 1.5);          // nozzle
+            ctx.fillStyle = '#ffb347';
+            ctx.beginPath();
+            ctx.arc(41, 0, 1.8 + Math.random(), 0, Math.PI * 2);   // pilot flame
+            ctx.fill();
+        },
+    },
+    [GUN_TYPE.LASER]: {
+        muzzle: 46,
+        support: 24,
+        flashSize: 16,
+        effect: 'laser',
+        projectile: 'laser',
+        tracer: {length: 70, width: 2.2},
+        draw(ctx) {
+            const pulse = 0.6 + Math.sin(performance.now() / 90) * 0.4;
+            part(ctx, -16, 0, 14, 7, '#d9d4cc', 3);      // stock
+            part(ctx, -3, 0, 30, 9, '#efeae2', 3);       // white body
+            part(ctx, 26, 0, 18, 5, '#3b3936', 2);       // emitter
+            ctx.save();
+            ctx.shadowColor = '#ff3b3b';
+            ctx.shadowBlur = 8 * pulse;
+            ctx.fillStyle = `rgba(255, 70, 70, ${0.7 + pulse * 0.3})`;
+            ctx.fillRect(2, -1.5, 20, 3);                // power line
+            ctx.beginPath();
+            ctx.arc(45, 0, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        },
+    },
     [GUN_TYPE.SNIPER]: {
         muzzle: 56,
         support: 26,
@@ -444,6 +500,18 @@ function drawDeadUnitFallback(ctx, unit) {
 }
 
 const EFFECTS = {
+    flame: {
+        glow: ['rgba(255, 240, 180, 0.9)', 'rgba(255, 150, 40, 0.7)', 'rgba(220, 60, 10, 0)'],
+        core: '#ffd27a',
+        trail: ['rgba(220, 60, 10, 0)', 'rgba(255, 140, 40, 0.7)', 'rgba(255, 230, 150, 0.95)'],
+        head: '#fff1c2',
+    },
+    laser: {
+        glow: ['rgba(255, 230, 230, 0.95)', 'rgba(255, 60, 60, 0.7)', 'rgba(200, 0, 0, 0)'],
+        core: '#ffdede',
+        trail: ['rgba(255, 30, 30, 0)', 'rgba(255, 60, 60, 0.8)', 'rgba(255, 220, 220, 1)'],
+        head: '#ffffff',
+    },
     fire: {
         glow: ['rgba(255, 250, 220, 0.95)', 'rgba(255, 210, 110, 0.7)', 'rgba(255, 150, 50, 0)'],
         core: '#fff4cc',
@@ -520,6 +588,36 @@ function drawPlasmaBolt(ctx, len, w, effect) {
     ctx.fill();
 }
 
+/** Puff of fire: flickers, a bit different every frame. */
+function drawFlame(ctx, w) {
+    const r = w * (0.8 + Math.random() * 0.6);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, 'rgba(255, 245, 200, 0.95)');
+    g.addColorStop(0.45, 'rgba(255, 150, 40, 0.75)');
+    g.addColorStop(1, 'rgba(200, 50, 10, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(-r * 0.3, (Math.random() - 0.5) * 3, r, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+/** Long red beam with a white core. */
+function drawLaser(ctx, len, w) {
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 40, 40, 0.35)';
+    ctx.lineWidth = w * 4;
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.lineTo(0, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff3b3b';
+    ctx.lineWidth = w * 1.6;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff2f2';
+    ctx.lineWidth = w * 0.6;
+    ctx.stroke();
+}
+
 /** Rocket with a flickering flame. */
 function drawRocket(ctx, len, w) {
     const flame = len * (0.6 + Math.random() * 0.4);
@@ -555,6 +653,7 @@ function drawRocket(ctx, len, w) {
  * Explosion: a growing fire ball that fades away. progress 0..1.
  */
 export function drawExplosion(ctx, x, y, radius, progress) {
+    progress = Math.max(0, Math.min(1, progress));
     ctx.save();
     const r = radius * (0.4 + progress * 0.6);
     const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
@@ -573,6 +672,46 @@ export function drawExplosion(ctx, x, y, radius, progress) {
     ctx.restore();
 }
 
+/**
+ * A gun lying on the ground (dropped by a killed gangster), with a ring when it can be taken.
+ */
+export function drawDroppedGun(ctx, weapon, x, y, angle, inReach, now) {
+    const sprite = getGunSprite(weapon);
+    ctx.save();
+    ctx.translate(x, y);
+    const pulse = 0.5 + Math.sin(now / 250) * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 34, 16, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 246, 220, ${0.18 + pulse * 0.12})`;
+    ctx.fill();
+    if (inReach) {
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = `rgba(255, 246, 220, ${0.5 + pulse * 0.4})`;
+        ctx.stroke();
+    }
+    ctx.rotate(angle);
+    ctx.scale(1.3, 1.3);
+    ctx.translate(-sprite.muzzle / 2, 0);
+    sprite.draw(ctx);
+    ctx.restore();
+}
+
+const SOUND_COLOR = '47, 155, 224';
+
+/** Ring that runs out from a shot to the distance where it can be heard. progress 0..1 */
+export function drawSoundWave(ctx, x, y, radius, progress) {
+    if (!radius) return;
+    // A wave made during this frame starts a few ms "in the future": keep progress in 0..1.
+    progress = Math.max(0, Math.min(1, progress));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius * Math.min(1, progress * 1.3), 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = `rgba(${SOUND_COLOR}, ${0.55 * (1 - progress)})`;
+    ctx.stroke();
+    ctx.restore();
+}
+
 /** Scorch mark left on the ground (static layer). */
 export function drawScorch(ctx, x, y, radius) {
     ctx.save();
@@ -587,12 +726,27 @@ export function drawScorch(ctx, x, y, radius) {
 }
 
 /**
- * How far the current gun shoots: a faint dashed circle around the player
- * plus a bright arc and a dashed line in the aim direction.
+ * How far the current gun shoots and how far it is heard:
+ *  - range: a faint dashed circle plus a bright arc and a dashed line in the aim direction;
+ *  - sound: a blue circle (heard in the open) and a fainter one at a third (heard through walls).
  */
 export function drawWeaponRange(ctx, x, y, angle, weapon) {
     const range = weapon.maxDistance;
     ctx.save();
+
+    if (weapon.soundDistance) {
+        ctx.setLineDash([2, 6]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(${SOUND_COLOR}, 0.5)`;
+        ctx.beginPath();
+        ctx.arc(x, y, weapon.soundDistance, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(${SOUND_COLOR}, 0.28)`;
+        ctx.beginPath();
+        ctx.arc(x, y, weapon.soundDistance / 3, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
     ctx.setLineDash([6, 10]);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = 'rgba(42, 26, 18, 0.22)';
@@ -635,6 +789,18 @@ export function drawTracer(ctx, x, y, angle, weapon, scale = 1) {
 
     if (sprite.projectile === 'rocket') {
         drawRocket(ctx, len, w);
+        ctx.restore();
+        return;
+    }
+
+    if (sprite.projectile === 'flame') {
+        drawFlame(ctx, w);
+        ctx.restore();
+        return;
+    }
+
+    if (sprite.projectile === 'laser') {
+        drawLaser(ctx, len, w);
         ctx.restore();
         return;
     }

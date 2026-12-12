@@ -12,7 +12,7 @@ export const Slot = styled.button`
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 64px;
+    width: 54px;
     height: 35px;
     box-sizing: border-box;
     padding: 3px 5px;
@@ -31,6 +31,20 @@ export const Slot = styled.button`
     ${p => p.$active && css`
         border-color: ${colors.cream};
         outline: 1px solid ${colors.bgDark};
+    `}
+
+    ${p => p.$locked && css`
+        cursor: not-allowed;
+        border-style: dashed;
+
+        &:hover {
+            transform: none;
+        }
+
+        svg {
+            opacity: 0.3;
+            filter: grayscale(1);
+        }
     `}
 
     svg {
