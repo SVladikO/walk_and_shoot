@@ -2,6 +2,7 @@ import {getDistance, isOnBlock, isOutOfRange} from './utils'
 import {UNIT_TYPE} from "./types";
 import {game} from './game';
 import {style} from './settings';
+import {drawTracer} from './sprites';
 
 export default class Bullet {
     constructor(fromX, fromY, angle, weapon, ownerType) {
@@ -13,7 +14,7 @@ export default class Bullet {
         this.weapon = weapon; //
         this.damage = 2; //
         this.radius = 5; //
-        this.flyStep = 8 + game.gameSpeed;
+        this.flyStep = (8 + game.gameSpeed) * (weapon.bulletSpeed || 1);
         this.currentDistance = 0; //
         this.isDead = false;
         this.isKickedBox = false;
@@ -57,6 +58,11 @@ export default class Bullet {
                 }
                 if (unit.isBulletOn(this.lastX, this.lastY)) {
                     unit.health -= this.weapon.damage;
+                    unit.onHit?.();
+                    if (!this.hasHit) {
+                        this.hasHit = true;      // a bullet counts once for accuracy
+                        game.stats.hits += 1;
+                    }
                     this.isDead = true;
                 }
             })
@@ -64,26 +70,7 @@ export default class Bullet {
     }
 
     render() {
-        game.ctx.beginPath();
         const angle = game.isUserControlBulletDirection && this.ownerType === UNIT_TYPE.USER ? game.user.angle : this.angle;
-        const imageFlyBullet = document.getElementById(this.weapon.imageFlyBulletId);
-        game.ctx.translate(this.lastX, this.lastY);      // 1. Set x,y where we will rotate.
-        game.ctx.rotate(angle);                          // 2. Rotate
-        game.ctx.translate(-this.lastX, -this.lastY);    // 3. Move back coordinates to (HZ)
-
-        const imgWidth = game.isBigBulletsImageEnabled ? 60 : 20;
-        const imgheight = game.isBigBulletsImageEnabled ? 30 : 10;
-
-        game.ctx.drawImage(imageFlyBullet, this.lastX - 10, this.lastY - 10, imgWidth, imgheight);
-
-        game.ctx.rotate(game.user.angle);                // 5. Rotate back
-        game.ctx.setTransform(1, 0, 0, 1, 0, 0);         // 6. Reset center back.
-
-
-        if (this.isKickedBox) {
-            // !isUserSoundEnabled && playSound('./sound/missed.mp3', 0.01);
-        }
-
-        game.ctx.fill()
+        drawTracer(game.ctx, this.lastX, this.lastY, angle, this.weapon, game.isBigBulletsImageEnabled ? 2 : 1);
     }
 }

@@ -1,0 +1,899 @@
+/**
+ * Procedural sprites for the play room (top-down, desert poster style).
+ *
+ * Every unit is drawn in a local frame facing +X and then rotated to its aim angle.
+ * All units share the same body size and hand position (UNIT), so any skin can hold
+ * any gun. Each gun defines where its muzzle is (GUNS[type].muzzle) — the fire flash
+ * and the bullets start exactly there.
+ */
+import {GUN_TYPE} from './types';
+import {FONT_FAMILY} from './theme';
+
+import deadNomadSrc from '../img/unit-dead-nomad.webp';
+import deadRaiderSrc from '../img/unit-dead-raider.webp';
+import deadTrooperSrc from '../img/unit-dead-trooper.webp';
+
+const OUTLINE = '#2a1a12';
+
+export const UNIT = {
+    scale: 1.45,        // every unit is drawn at the same scale
+    bodyRx: 11,         // front/back half-size of the torso
+    bodyRy: 15,         // shoulder half-width
+    headR: 9,
+    handX: 9,           // where the gun grip sits (in front of the body)
+    gunY: 5,            // gun is held slightly to the right side
+    shadowOffset: {x: 4, y: 7},
+    ringRadius: 25,
+};
+
+// ---------------------------------------------------------------- helpers
+
+function seeded(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+function fillStroke(ctx, fill, lineWidth = 2, stroke = OUTLINE) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+}
+
+function part(ctx, x, y, w, h, fill, r = 1.5) {
+    roundRect(ctx, x, y - h / 2, w, h, Math.min(r, h / 2));
+    fillStroke(ctx, fill, 1.5);
+}
+
+// ---------------------------------------------------------------- guns (in hand, top-down)
+// Coordinates: x=0 is the grip (hand), barrel points to +x, y=0 is the gun axis.
+
+const WOOD = '#b8612f';
+const WOOD_DARK = '#8a4422';
+const METAL = '#3b3936';
+const METAL_LIGHT = '#6d6a64';
+
+export const GUNS = {
+    [GUN_TYPE.PISTOL]: {
+        muzzle: 17,
+        support: 2,           // second hand position (pistol: both hands on the grip)
+        flashSize: 13,
+        tracer: {length: 16, width: 3},
+        draw(ctx) {
+            part(ctx, -3, 0, 20, 6, METAL, 2);
+            ctx.fillStyle = METAL_LIGHT;
+            ctx.fillRect(1, -1.2, 13, 1.4);
+        },
+    },
+    [GUN_TYPE.AK47]: {
+        muzzle: 40,
+        support: 22,
+        flashSize: 17,
+        tracer: {length: 20, width: 3},
+        draw(ctx) {
+            part(ctx, -17, 0, 15, 6, WOOD, 2);          // stock
+            part(ctx, -3, 0, 18, 7, METAL, 1.5);        // receiver
+            part(ctx, 4, 4.5, 6, 5, WOOD_DARK, 1.5);    // magazine peeking out
+            part(ctx, 15, 0, 13, 6, WOOD, 2);           // handguard
+            part(ctx, 28, 0, 12, 3, METAL, 1);          // barrel
+            ctx.fillStyle = METAL_LIGHT;
+            ctx.fillRect(0, -1.5, 12, 1.4);
+        },
+    },
+    [GUN_TYPE.GUN]: {
+        muzzle: 46,
+        support: 22,
+        flashSize: 22,
+        tracer: {length: 11, width: 2.5},
+        draw(ctx) {
+            part(ctx, -19, 0, 18, 6.5, WOOD, 2.5);      // stock
+            part(ctx, -2, 0, 12, 6.5, METAL, 1.5);      // action
+            part(ctx, 9, 0, 37, 4.5, METAL, 1.5);       // long barrel
+            part(ctx, 17, 0, 11, 7, WOOD_DARK, 2);      // pump
+            ctx.fillStyle = METAL_LIGHT;
+            ctx.fillRect(10, -1, 34, 1.2);
+        },
+    },
+    [GUN_TYPE.PLASMA]: {
+        muzzle: 37,
+        support: 18,
+        flashSize: 18,
+        effect: 'plasma',
+        tracer: {length: 34, width: 6.5},
+        draw(ctx) {
+            const pulse = 0.6 + Math.sin(performance.now() / 120) * 0.4;
+            part(ctx, -12, 0, 12, 7, '#2c3a4a', 3);      // stock
+            part(ctx, -2, 0, 26, 9, '#3d5266', 3);       // body
+            part(ctx, 24, 0, 9, 6, '#2c3a4a', 2);        // emitter neck
+            // energy cell: glowing coils
+            ctx.save();
+            ctx.shadowColor = '#4fd8ff';
+            ctx.shadowBlur = 8 * pulse;
+            ctx.fillStyle = `rgba(110, 225, 255, ${0.75 + pulse * 0.25})`;
+            [3, 9, 15].forEach(cx => ctx.fillRect(cx, -3, 3, 6));
+            ctx.restore();
+            // emitter ring at the muzzle
+            ctx.beginPath();
+            ctx.arc(34, 0, 3.5, 0, Math.PI * 2);
+            fillStroke(ctx, '#8ae8ff', 1.5);
+        },
+    },
+};
+
+export function getGunSprite(weapon) {
+    return GUNS[weapon.type] || GUNS[GUN_TYPE.PISTOL];
+}
+
+/** Muzzle position in the unit's local (unrotated) frame. */
+export function getMuzzleLocal(weapon) {
+    return {x: (UNIT.handX + getGunSprite(weapon).muzzle) * UNIT.scale, y: UNIT.gunY * UNIT.scale};
+}
+
+// ---------------------------------------------------------------- skins
+
+export const SKINS = {
+    // Player: white helmet, teal scarf.
+    nomad: {
+        body: '#e8dcc2',
+        sleeve: '#d9cbb0',
+        drawBack(ctx, t) {
+            // Scarf tails flapping behind.
+            const wave = Math.sin(t / 140) * 3;
+            ctx.lineCap = 'round';
+            [[-5, 0], [3, 4]].forEach(([dy, phase], i) => {
+                ctx.beginPath();
+                ctx.moveTo(-6, dy);
+                ctx.quadraticCurveTo(-20, dy - 8 + wave + phase, -34 + i * 4, dy - 4 - wave);
+                ctx.lineWidth = 7;
+                ctx.strokeStyle = OUTLINE;
+                ctx.stroke();
+                ctx.lineWidth = 4.5;
+                ctx.strokeStyle = '#1f8ea0';
+                ctx.stroke();
+            });
+        },
+        drawHead(ctx) {
+            ctx.beginPath();
+            ctx.ellipse(-1, 0, 8, 11, 0, 0, Math.PI * 2);   // scarf around neck
+            fillStroke(ctx, '#1f8ea0');
+            ctx.beginPath();
+            ctx.arc(0, 0, UNIT.headR, 0, Math.PI * 2);       // helmet
+            fillStroke(ctx, '#f1e8d6');
+            ctx.beginPath();
+            ctx.arc(-2, -2, 4, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.fill();
+        },
+    },
+    // Enemy: red hood and cape.
+    raider: {
+        body: '#e5d6bc',
+        sleeve: '#d8c6a6',
+        drawBack(ctx, t) {
+            const wave = Math.sin(t / 160) * 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-2, -15);
+            ctx.quadraticCurveTo(-22, -14 + wave, -30, -6 + wave);
+            ctx.lineTo(-27, 10 - wave);
+            ctx.quadraticCurveTo(-18, 16, -2, 15);
+            ctx.closePath();
+            fillStroke(ctx, '#c9361f');
+        },
+        drawHead(ctx) {
+            ctx.beginPath();
+            ctx.moveTo(-17, 0);                              // hood point
+            ctx.quadraticCurveTo(-10, -11, 2, -10);
+            ctx.quadraticCurveTo(11, 0, 2, 10);
+            ctx.quadraticCurveTo(-10, 11, -17, 0);
+            fillStroke(ctx, '#d43e26');
+            ctx.beginPath();
+            ctx.ellipse(4, 0, 4, 6, 0, -Math.PI / 2, Math.PI / 2);
+            ctx.fillStyle = '#3a1810';
+            ctx.fill();
+        },
+    },
+    // Enemy: heavy armour with shoulder pads.
+    trooper: {
+        body: '#6b4a36',
+        sleeve: '#5c3f2d',
+        drawBack(ctx) {
+            [-1, 1].forEach(side => {
+                roundRect(ctx, -9, side * 13 - 5, 16, 10, 3);
+                fillStroke(ctx, '#c8743c');
+            });
+        },
+        drawHead(ctx) {
+            ctx.beginPath();
+            ctx.arc(0, 0, UNIT.headR, 0, Math.PI * 2);
+            fillStroke(ctx, '#e6d8bf');
+            ctx.beginPath();
+            ctx.arc(0, 0, UNIT.headR - 2, -1.1, 1.1);
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#2b1d16';
+            ctx.stroke();
+        },
+    },
+};
+
+// Gang member: dark suit, red tie, fedora.
+SKINS.gangster = {
+    body: '#34302f',
+    sleeve: '#2a2726',
+    drawBack(ctx) {
+        ctx.beginPath();
+        ctx.moveTo(4, -2);
+        ctx.lineTo(13, 0);
+        ctx.lineTo(4, 2);
+        ctx.closePath();
+        fillStroke(ctx, '#c9361f', 1);
+    },
+    drawHead(ctx) {
+        ctx.beginPath();
+        ctx.arc(0, 0, UNIT.headR + 3.5, 0, Math.PI * 2);   // hat brim
+        fillStroke(ctx, '#4a4340');
+        ctx.beginPath();
+        ctx.arc(0, 0, UNIT.headR - 1.5, 0, Math.PI * 2);   // crown
+        fillStroke(ctx, '#3b3533');
+        ctx.beginPath();
+        ctx.arc(0, 0, UNIT.headR - 1.5, 0, Math.PI * 2);   // band
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#c9361f';
+        ctx.stroke();
+    },
+};
+
+export const ENEMY_SKINS = ['raider', 'trooper'];
+
+// ---------------------------------------------------------------- unit
+
+function drawArm(ctx, fromX, fromY, toX, toY, color) {
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(fromX, fromY);
+    ctx.lineTo(toX, toY);
+    ctx.lineWidth = 7.5;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+}
+
+function drawHand(ctx, x, y) {
+    ctx.beginPath();
+    ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+    fillStroke(ctx, '#c98d62', 1.5);
+}
+
+export function drawShadow(ctx, x, y) {
+    ctx.beginPath();
+    ctx.ellipse(x + UNIT.shadowOffset.x * UNIT.scale, y + UNIT.shadowOffset.y * UNIT.scale,
+        19 * UNIT.scale, 13 * UNIT.scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(90, 40, 10, 0.28)';
+    ctx.fill();
+}
+
+export function drawSelectionRing(ctx, x, y) {
+    ctx.beginPath();
+    const r = UNIT.ringRadius * UNIT.scale;
+    ctx.ellipse(x, y + 4, r, r * 0.8, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(31, 142, 160, 0.9)';
+    ctx.stroke();
+}
+
+/**
+ * Draw a living unit.
+ * @param ctx
+ * @param {{x:number,y:number,angle:number,skin:string,weapon:object,showFireFromGunImage:number}} unit
+ */
+export function drawUnit(ctx, unit) {
+    const skin = SKINS[unit.skin] || SKINS.raider;
+    const gun = getGunSprite(unit.weapon);
+    const t = performance.now();
+
+    ctx.save();
+    ctx.translate(unit.x, unit.y);
+    ctx.rotate(unit.angle);
+    ctx.scale(UNIT.scale, UNIT.scale);
+
+    skin.drawBack(ctx, t);
+
+    // Torso
+    ctx.beginPath();
+    ctx.ellipse(-2, 0, UNIT.bodyRx, UNIT.bodyRy, 0, 0, Math.PI * 2);
+    fillStroke(ctx, skin.body);
+
+    // Arms under the gun, hands on top of it.
+    // A calm enemy keeps the gun lowered: turned to the side instead of pointing forward.
+    const gunTilt = unit.weaponLowered ? 0.75 : 0;
+    const gripX = UNIT.handX, gripY = UNIT.gunY;
+    const supportX = UNIT.handX + Math.cos(gunTilt) * gun.support;
+    const supportY = UNIT.gunY - 1 + Math.sin(gunTilt) * gun.support;
+    drawArm(ctx, 0, 12, gripX, gripY + 1, skin.sleeve);
+    drawArm(ctx, 0, -12, supportX, supportY, skin.sleeve);
+
+    ctx.save();
+    ctx.translate(UNIT.handX, UNIT.gunY);
+    ctx.rotate(gunTilt);
+    gun.draw(ctx);
+    ctx.restore();
+
+    drawHand(ctx, gripX, gripY + 1);
+    drawHand(ctx, supportX, supportY);
+
+    skin.drawHead(ctx);
+
+    if (unit.showFireFromGunImage > 0) {
+        // local (unscaled) muzzle position: end of the barrel
+        drawMuzzleFlash(ctx, UNIT.handX + gun.muzzle, UNIT.gunY, gun.flashSize, getEffect(unit.weapon));
+    }
+
+    ctx.restore();
+}
+
+// Personalized dead-unit images (cut from the 2.png art sheet), preloaded on startup.
+// All three share one source scale, so DEAD_IMAGE_SCALE keeps their relative sizes.
+const DEAD_IMAGE_SCALE = 0.3;
+const deadImages = Object.fromEntries(
+    Object.entries({nomad: deadNomadSrc, raider: deadRaiderSrc, trooper: deadTrooperSrc}).map(([skin, src]) => {
+        const img = new Image();
+        img.src = src;
+        return [skin, img];
+    })
+);
+
+export function drawDeadUnit(ctx, unit) {
+    const img = deadImages[unit.skin];
+    if (img && img.complete && img.naturalWidth) {
+        const w = img.naturalWidth * DEAD_IMAGE_SCALE;
+        const h = img.naturalHeight * DEAD_IMAGE_SCALE;
+        ctx.save();
+        ctx.translate(unit.x, unit.y);
+        // Fall away from where the unit was aiming.
+        if (Math.cos(unit.angle) < 0) {
+            ctx.scale(-1, 1);
+        }
+        ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        ctx.restore();
+        return;
+    }
+    drawDeadUnitFallback(ctx, unit);
+}
+
+/** Procedural body, used only if the image has not loaded yet. */
+function drawDeadUnitFallback(ctx, unit) {
+    const skin = SKINS[unit.skin] || SKINS.raider;
+    ctx.save();
+    ctx.translate(unit.x, unit.y);
+    ctx.rotate(unit.angle + Math.PI);   // fell backwards
+    ctx.scale(UNIT.scale, UNIT.scale);
+
+    ctx.beginPath();
+    ctx.ellipse(2, 3, 20, 14, 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(110, 30, 20, 0.35)';
+    ctx.fill();
+
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.ellipse(-2, 0, UNIT.bodyRy, UNIT.bodyRx, 0, 0, Math.PI * 2);
+    fillStroke(ctx, skin.body);
+    drawArm(ctx, 0, 10, 12, 18, skin.sleeve);
+    drawArm(ctx, 0, -10, 10, -19, skin.sleeve);
+    ctx.translate(12, 0);
+    skin.drawHead(ctx);
+    ctx.restore();
+}
+
+const EFFECTS = {
+    fire: {
+        glow: ['rgba(255, 250, 220, 0.95)', 'rgba(255, 210, 110, 0.7)', 'rgba(255, 150, 50, 0)'],
+        core: '#fff4cc',
+        trail: ['rgba(255, 170, 60, 0)', 'rgba(255, 200, 110, 0.75)', 'rgba(255, 250, 225, 1)'],
+        head: '#fffbea',
+    },
+    plasma: {
+        glow: ['rgba(230, 250, 255, 0.95)', 'rgba(90, 200, 255, 0.75)', 'rgba(30, 90, 255, 0)'],
+        core: '#dff8ff',
+        trail: ['rgba(40, 110, 255, 0)', 'rgba(70, 180, 255, 0.6)', 'rgba(190, 240, 255, 0.95)'],
+        head: '#f2fdff',
+    },
+};
+
+function getEffect(weapon) {
+    return EFFECTS[getGunSprite(weapon).effect] || EFFECTS.fire;
+}
+
+export function drawMuzzleFlash(ctx, x, y, size, effect = EFFECTS.fire) {
+    ctx.save();
+    ctx.translate(x, y);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+    glow.addColorStop(0, effect.glow[0]);
+    glow.addColorStop(0.4, effect.glow[1]);
+    glow.addColorStop(1, effect.glow[2]);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(size * 0.4, 0, size, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Star spikes, the long one points forward.
+    const spikes = 8;
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+        const a = (i / (spikes * 2)) * Math.PI * 2;
+        const forward = Math.max(0, Math.cos(a));
+        const r = i % 2 === 0 ? size * (0.55 + forward * 0.9) * (0.8 + Math.random() * 0.4) : size * 0.22;
+        ctx.lineTo(Math.cos(a) * r + size * 0.2, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fillStyle = effect.core;
+    ctx.fill();
+    ctx.restore();
+}
+
+/** Blue plasma orb with a fading trail and a flickering halo. */
+function drawPlasmaBolt(ctx, len, w, effect) {
+    const trail = ctx.createLinearGradient(-len, 0, 0, 0);
+    trail.addColorStop(0, effect.trail[0]);
+    trail.addColorStop(0.6, effect.trail[1]);
+    trail.addColorStop(1, effect.trail[2]);
+    ctx.fillStyle = trail;
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.quadraticCurveTo(-len * 0.4, -w, 0, -w * 0.8);
+    ctx.lineTo(0, w * 0.8);
+    ctx.quadraticCurveTo(-len * 0.4, w, -len, 0);
+    ctx.fill();
+
+    const r = w * (1.9 + Math.random() * 0.4);
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    halo.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    halo.addColorStop(0.35, 'rgba(120, 220, 255, 0.95)');
+    halo.addColorStop(0.7, 'rgba(40, 130, 255, 0.45)');
+    halo.addColorStop(1, 'rgba(30, 80, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = effect.head;
+    ctx.fill();
+}
+
+export function drawTracer(ctx, x, y, angle, weapon, scale = 1) {
+    const sprite = getGunSprite(weapon);
+    const effect = getEffect(weapon);
+    const len = sprite.tracer.length * scale;
+    const w = sprite.tracer.width * scale;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    if (sprite.effect === 'plasma') {
+        drawPlasmaBolt(ctx, len, w, effect);
+        ctx.restore();
+        return;
+    }
+
+    const grad = ctx.createLinearGradient(-len, 0, 0, 0);
+    grad.addColorStop(0, effect.trail[0]);
+    grad.addColorStop(0.6, effect.trail[1]);
+    grad.addColorStop(1, effect.trail[2]);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(-len / 2, 0, len / 2, w, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 0.75, 0, Math.PI * 2);
+    ctx.fillStyle = effect.head;
+    ctx.fill();
+    ctx.restore();
+}
+
+// ---------------------------------------------------------------- unit overlay (bars)
+
+export function drawUnitBars(ctx, unit, {showAmmoText, showAmmoBar = true, offsetY = 0}) {
+    const width = 56, barH = 6, gap = 2, pad = 2;
+    const x = Math.round(unit.x - width / 2);
+    const y = Math.round(unit.y - 34 * UNIT.scale - 14 - offsetY);
+    const health = Math.min(1, Math.max(0, unit.health / unit.maxHealth));
+    const ammo = Math.min(1, Math.max(0, unit.bulletAmount / unit.weapon.reloadBulletAmount));
+    const barsHeight = showAmmoBar ? barH * 2 + gap : barH;
+
+    ctx.save();
+    roundRect(ctx, x - pad, y - pad, width + pad * 2, barsHeight + pad * 2, 3);
+    ctx.fillStyle = '#2b2522';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#1a1412';
+    ctx.stroke();
+
+    ctx.fillStyle = '#4a403b';
+    ctx.fillRect(x, y, width, barH);
+    ctx.fillStyle = '#e0332b';
+    ctx.fillRect(x, y, width * health, barH);
+    if (showAmmoBar) {
+        ctx.fillStyle = '#4a403b';
+        ctx.fillRect(x, y + barH + gap, width, barH);
+        ctx.fillStyle = '#2f9be0';
+        ctx.fillRect(x, y + barH + gap, width * ammo, barH);
+    }
+
+    if (showAmmoText) {
+        const text = unit.bulletAmount > 0
+            ? `${unit.bulletAmount}/${unit.weapon.reloadBulletAmount}`
+            : 'SPACE - RELOAD';
+        ctx.font = `20px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(246, 233, 207, 0.8)';
+        ctx.strokeText(text, unit.x, y - pad - 1);
+        ctx.fillStyle = unit.bulletAmount > 0 ? '#2a1a12' : '#c1261d';
+        ctx.fillText(text, unit.x, y - pad - 1);
+    }
+    ctx.restore();
+}
+
+/**
+ * "!" when the enemy has spotted you, "?" when it heard something.
+ */
+export function drawAlertMarker(ctx, x, y, mark) {
+    ctx.save();
+    ctx.font = `30px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#2a1a12';
+    ctx.strokeText(mark, x, y);
+    ctx.fillStyle = mark === '!' ? '#e0332b' : '#f3c44b';
+    ctx.fillText(mark, x, y);
+    ctx.restore();
+}
+
+/**
+ * Faint cone that shows where an enemy is looking and how far it sees.
+ */
+export function drawVisionCone(ctx, x, y, angle, fov, distance, isAlert) {
+    ctx.save();
+    const gradient = ctx.createRadialGradient(x, y, 10, x, y, distance);
+    const color = isAlert ? '224, 51, 43' : '255, 246, 220';
+    gradient.addColorStop(0, `rgba(${color}, ${isAlert ? 0.22 : 0.28})`);
+    gradient.addColorStop(1, `rgba(${color}, 0)`);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, distance, angle - fov / 2, angle + fov / 2);
+    ctx.closePath();
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    ctx.restore();
+}
+
+// ---------------------------------------------------------------- arena (static layer)
+
+let dotPattern = null;
+
+/** Halftone dots, like the printed shadows in the art. */
+function getDots(ctx) {
+    if (dotPattern) return dotPattern;
+    const c = document.createElement('canvas');
+    c.width = c.height = 4;
+    const p = c.getContext('2d');
+    p.fillStyle = 'rgba(50, 25, 8, 0.85)';
+    p.beginPath();
+    p.arc(1, 1, 1.15, 0, Math.PI * 2);
+    p.arc(3, 3, 1.15, 0, Math.PI * 2);
+    p.fill();
+    dotPattern = ctx.createPattern(c, 'repeat');
+    return dotPattern;
+}
+
+function drawSand(ctx, width, height, rnd) {
+    ctx.fillStyle = '#e8b27a';
+    ctx.fillRect(0, 0, width, height);
+
+    // Soft light patches
+    for (let i = 0; i < 14; i++) {
+        const x = rnd() * width, y = rnd() * height, r = 120 + rnd() * 260;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rnd() > 0.5 ? 'rgba(250, 210, 160, 0.35)' : 'rgba(205, 130, 75, 0.2)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // Wind streaks
+    ctx.lineCap = 'round';
+    const streaks = Math.round((width * height) / 2500);
+    for (let i = 0; i < streaks; i++) {
+        const x = rnd() * width, y = rnd() * height;
+        const len = 12 + rnd() * 50;
+        const a = -0.38 + (rnd() - 0.5) * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2 - 3, x + Math.cos(a) * len, y + Math.sin(a) * len);
+        ctx.lineWidth = 1 + rnd() * 1.5;
+        ctx.strokeStyle = rnd() > 0.35 ? 'rgba(196, 110, 55, 0.28)' : 'rgba(255, 232, 195, 0.4)';
+        ctx.stroke();
+    }
+
+    // Pebbles
+    for (let i = 0; i < streaks / 6; i++) {
+        ctx.beginPath();
+        ctx.arc(rnd() * width, rnd() * height, 1 + rnd() * 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(140, 70, 35, 0.5)' : 'rgba(110, 60, 30, 0.35)';
+        ctx.fill();
+    }
+}
+
+function drawTuft(ctx, x, y, rnd) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+        const a = -Math.PI / 2 + (i - 3) * 0.32 + (rnd() - 0.5) * 0.2;
+        const l = 9 + rnd() * 9;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(Math.cos(a) * l * 0.4, Math.sin(a) * l * 0.6, Math.cos(a) * l, Math.sin(a) * l);
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = i % 2 ? '#6f7d3a' : '#8c9a4a';
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function drawRock(ctx, x, y, r, rnd) {
+    ctx.beginPath();
+    ctx.ellipse(x + 3, y + 3, r, r * 0.7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(90, 40, 10, 0.25)';
+    ctx.fill();
+    ctx.beginPath();
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const rr = r * (0.75 + rnd() * 0.3);
+        ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.75);
+    }
+    ctx.closePath();
+    fillStroke(ctx, '#c07a4c', 1.5);
+}
+
+function drawPot(ctx, x, y) {
+    ctx.beginPath();
+    ctx.ellipse(x + 5, y + 6, 15, 10, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(90, 40, 10, 0.25)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, 14, 0, Math.PI * 2);
+    fillStroke(ctx, '#c46b3a');
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, Math.PI * 2);
+    fillStroke(ctx, '#5a2c16', 1.5);
+    ctx.beginPath();
+    ctx.arc(x, y, 10, Math.PI * 0.1, Math.PI * 0.9);
+    ctx.strokeStyle = '#f1d9b0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+}
+
+function drawCrate(ctx, x, y, s) {
+    ctx.fillStyle = 'rgba(90, 40, 10, 0.25)';
+    ctx.fillRect(x + 5, y + 5, s, s);
+    ctx.beginPath();
+    ctx.rect(x, y, s, s);
+    fillStroke(ctx, '#c79a5b');
+    ctx.beginPath();
+    ctx.rect(x + 4, y + 4, s - 8, s - 8);
+    ctx.moveTo(x + 4, y + 4);
+    ctx.lineTo(x + s - 4, y + s - 4);
+    ctx.moveTo(x + s - 4, y + 4);
+    ctx.lineTo(x + 4, y + s - 4);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#6b4520';
+    ctx.stroke();
+}
+
+function drawDecorations(ctx, width, height, border, rnd) {
+    const inBand = () => {
+        // random point inside the border band around the play area
+        const side = Math.floor(rnd() * 4);
+        const along = rnd();
+        const depth = 12 + rnd() * (border - 24);
+        switch (side) {
+            case 0: return [along * width, depth];
+            case 1: return [along * width, height - depth];
+            case 2: return [depth, along * height];
+            default: return [width - depth, along * height];
+        }
+    };
+
+    const count = Math.round((width + height) / 70);
+    for (let i = 0; i < count; i++) {
+        const [x, y] = inBand();
+        const kind = rnd();
+        if (kind < 0.45) drawTuft(ctx, x, y, rnd);
+        else if (kind < 0.8) drawRock(ctx, x, y, 5 + rnd() * 9, rnd);
+        else if (kind < 0.9) drawPot(ctx, x, y);
+        else drawCrate(ctx, x - 14, y - 14, 28);
+    }
+}
+
+// Both faces are the same orange: the side is just 10% darker than the top.
+const BLOCK_TOP = [237, 134, 61];
+const BLOCK_SIDE_SHADE = 0.9;
+const rgb = ([r, g, b], k = 1) => `rgb(${Math.round(r * k)}, ${Math.round(g * k)}, ${Math.round(b * k)})`;
+
+/**
+ * Blocks look like stacked clay bricks seen from above at a slight angle:
+ *  - every cell has a top face; the darker side face shows only where no block sits below,
+ *  - one halftone shadow is cast down-right from the whole wall silhouette.
+ */
+function drawBlocks(ctx, blocks) {
+    if (!blocks.length) return;
+    const cellH = blocks[0][3];
+    const depth = Math.max(6, Math.min(22, cellH * 0.3));   // height of the side face
+    const shadow = cellH * 0.4;                               // how far the shadow is cast
+    const key = (x, y) => `${Math.round(x)}_${Math.round(y)}`;
+    const occupied = new Set(blocks.map(([x, y]) => key(x, y)));
+    const hasBelow = ([x, y, , h]) => occupied.has(key(x, y + h));
+
+    // 1. One shadow for the whole silhouette: sweep the footprint down-right into a mask,
+    //    then fill the mask with halftone dots. No double-darkening where cells overlap.
+    const {width, height} = ctx.canvas;
+    const mask = document.createElement('canvas');
+    mask.width = width;
+    mask.height = height;
+    const m = mask.getContext('2d');
+    m.fillStyle = '#000';
+    for (let t = 2; t <= shadow; t += 1.5) {
+        blocks.forEach(([x, y, w, h]) => m.fillRect(x + t, y + t, w, h));
+    }
+    m.globalCompositeOperation = 'source-in';
+    m.fillStyle = 'rgba(100, 50, 18, 0.45)';
+    m.fillRect(0, 0, width, height);
+    m.globalCompositeOperation = 'source-atop';
+    m.fillStyle = getDots(m);
+    m.fillRect(0, 0, width, height);
+    ctx.drawImage(mask, 0, 0);
+
+    // 2. Cells. Side faces first, then top faces, then outlines (so inner seams stay crisp).
+    const outline = '#3b1e10';
+    blocks.forEach(([x, y, w, h], i) => {
+        const showSide = !hasBelow([x, y, w, h]);
+        const topH = showSide ? h - depth : h;
+        const rnd = seeded(Math.round(x * 31 + y * 17) + i);
+
+        if (showSide) {
+            roundRect(ctx, x, y + topH - 4, w, depth + 4, 5);
+            ctx.fillStyle = rgb(BLOCK_TOP, BLOCK_SIDE_SHADE);
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = outline;
+            ctx.stroke();
+        }
+
+        // top face
+        roundRect(ctx, x, y, w, topH, 5);
+        const grad = ctx.createLinearGradient(x, y, x, y + topH);
+        grad.addColorStop(0, rgb(BLOCK_TOP, 1.02));
+        grad.addColorStop(1, rgb(BLOCK_TOP, 0.97));
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = outline;
+        ctx.stroke();
+
+        // soft light on the upper-left inner edge
+        ctx.strokeStyle = 'rgba(255, 215, 165, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 4, y + topH - 6);
+        ctx.lineTo(x + 4, y + 4);
+        ctx.lineTo(x + w - 6, y + 4);
+        ctx.stroke();
+
+        // hairline cracks for the hand-drawn feel
+        const cracks = rnd() > 0.45 ? 1 + Math.floor(rnd() * 2) : 0;
+        ctx.strokeStyle = 'rgba(80, 35, 15, 0.6)';
+        ctx.lineWidth = 1.2;
+        for (let c = 0; c < cracks; c++) {
+            const cx = x + w * (0.15 + rnd() * 0.6);
+            const cy = y + topH * (0.25 + rnd() * 0.5);
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx + 4 + rnd() * 6, cy + 2 - rnd() * 4);
+            ctx.lineTo(cx + 9 + rnd() * 8, cy + 3 - rnd() * 3);
+            ctx.stroke();
+        }
+    });
+}
+
+/**
+ * Render the whole static layer: sand, decorations in the border band, play area frame and blocks.
+ */
+export function drawArena(ctx, {width, height, border, blocks, seed = 7}) {
+    const rnd = seeded(seed * 7919 + 13);
+    drawSand(ctx, width, height, rnd);
+
+    // Darken the border band so the walkable area reads clearly.
+    ctx.save();
+    ctx.fillStyle = 'rgba(120, 55, 20, 0.12)';
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.rect(border, border, width - border * 2, height - border * 2);
+    ctx.fill('evenodd');
+    ctx.setLineDash([10, 8]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(120, 55, 20, 0.35)';
+    ctx.strokeRect(border, border, width - border * 2, height - border * 2);
+    ctx.restore();
+
+    drawDecorations(ctx, width, height, border, rnd);
+    drawBlocks(ctx, blocks);
+}
+
+/** Front-facing portrait of the player for the HUD. */
+export function drawPortrait(ctx, size) {
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.scale(size / 64, size / 64);
+
+    // shoulders
+    ctx.beginPath();
+    ctx.moveTo(6, 64);
+    ctx.quadraticCurveTo(10, 44, 32, 42);
+    ctx.quadraticCurveTo(54, 44, 58, 64);
+    fillStroke(ctx, '#e8dcc2');
+    // face
+    ctx.beginPath();
+    ctx.ellipse(32, 30, 12, 13, 0, 0, Math.PI * 2);
+    fillStroke(ctx, '#c98d62');
+    // scarf over mouth and neck
+    ctx.beginPath();
+    ctx.moveTo(18, 32);
+    ctx.quadraticCurveTo(32, 38, 46, 32);
+    ctx.lineTo(48, 46);
+    ctx.quadraticCurveTo(32, 54, 16, 46);
+    ctx.closePath();
+    fillStroke(ctx, '#1f8ea0');
+    ctx.beginPath();
+    ctx.moveTo(44, 44);
+    ctx.quadraticCurveTo(52, 50, 50, 60);
+    ctx.lineTo(44, 58);
+    ctx.closePath();
+    fillStroke(ctx, '#1f8ea0');
+    // eyes
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(25, 26, 4, 3);
+    ctx.fillRect(35, 26, 4, 3);
+    // helmet
+    ctx.beginPath();
+    ctx.moveTo(16, 24);
+    ctx.quadraticCurveTo(16, 6, 32, 6);
+    ctx.quadraticCurveTo(48, 6, 48, 24);
+    ctx.lineTo(51, 25);
+    ctx.lineTo(13, 25);
+    ctx.closePath();
+    fillStroke(ctx, '#f1e8d6');
+    ctx.beginPath();
+    ctx.ellipse(26, 13, 5, 3, -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fill();
+
+    ctx.restore();
+}

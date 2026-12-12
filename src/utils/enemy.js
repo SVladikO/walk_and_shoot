@@ -1,0 +1,520 @@
+/**
+ * Mission enemies with simple AI.
+ *
+ * - They see only inside a view cone (field of view + distance) and not through walls,
+ *   so you can sneak up from behind. Very close they feel you anyway.
+ * - They turn with a limited speed: `turnTime` seconds for a half turn (180deg).
+ *   They shoot only when the gun points at you and run only roughly forward,
+ *   so turning costs them time.
+ * - They hear your shots and turn to the sound: always when no wall is between you,
+ *   through walls only when close.
+ * - When they see a dead body they walk to it with the gun ready.
+ * - A hit always gives you away.
+ * - Calm enemies keep their gun lowered.
+ */
+import {Unit} from './unit';
+import {weapon_gun1, weapon_gun2, weapon_gun3, weapon_gun4} from './gun';
+import {ENEMY_KIND, UNIT_TYPE} from './types';
+import {FOOTPRINT} from './footprints';
+import {game} from './game';
+import {isLineClear, isOnBlock} from './utils';
+import {style} from './settings';
+import {drawAlertMarker, drawDeadUnit, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
+import {drawAnimal, drawDeadAnimal} from './animal-sprites';
+
+const deg = d => d * Math.PI / 180;
+
+export const ENEMY_STATE = {
+    CALM: 'CALM',
+    SUSPICIOUS: 'SUSPICIOUS',
+    ALERT: 'ALERT',
+};
+
+const MEMORY_TIME = 3500;        // ms an alerted enemy keeps hunting after losing sight of you
+const SUSPICIOUS_TIME = 3000;    // ms it looks at a noise before calming down
+const INVESTIGATE_TIME = 20000;  // ms max to walk to a dead body
+const BODY_REACHED = 30;         // px - close enough to the body
+const FEEL_DISTANCE = 55;        // sees you at this distance in any direction
+const AIM_TOLERANCE = 0.12;      // rad - shoots only when the gun points at you
+const RUN_TOLERANCE = 1.0;       // rad - runs only when roughly facing the way
+const PATH_REFRESH = 250;        // ms between path recalculations
+const BODY_RADIUS = style.user.dorRadius;
+
+const GUNNER = {
+    isAnimal: false,
+    isTarget: true,              // level is complete when every target is dead
+    footprint: FOOTPRINT.BOOT,
+    fov: deg(110),
+    viewDistance: 430,
+    hearing: 340,
+    turnTime: 2,
+    reaction: 350,               // ms from spotting you to the first shot
+    hitRadius: 20,
+    patrolSpeed: 0.55,
+    chaseSpeed: 0.85,
+    onSpot: 'hold',
+    aggro: 'sight',
+    burst: 1,
+    burstGap: 0,
+};
+
+const ANIMAL = {
+    isAnimal: true,
+    isTarget: false,
+    onSpot: 'chase',
+    aggro: 'sight',
+    hearing: 300,
+    reaction: 0,
+};
+
+export const ENEMY_KINDS = {
+    [ENEMY_KIND.PISTOL]: {
+        ...GUNNER, label: 'Pistol gangster', weapon: weapon_gun1, health: 14, skin: 'gangster',
+        fireInterval: 900, range: 260,
+    },
+    [ENEMY_KIND.AK47]: {
+        ...GUNNER, label: 'AK gangster', weapon: weapon_gun2, health: 18, skin: 'raider',
+        fireInterval: 1400, burst: 3, burstGap: 120, range: 330,
+    },
+    [ENEMY_KIND.SHOTGUN]: {
+        ...GUNNER, label: 'Shotgun gangster', weapon: weapon_gun3, health: 16, skin: 'gangster',
+        fireInterval: 1500, range: 170, chaseSpeed: 0.95,
+    },
+    [ENEMY_KIND.PLASMA]: {
+        ...GUNNER, label: 'Plasma gunner', weapon: weapon_gun4, health: 24, skin: 'trooper',
+        fireInterval: 1400, burst: 2, burstGap: 280, range: 320,
+    },
+    [ENEMY_KIND.BOSS]: {
+        ...GUNNER, label: 'Gang boss', weapon: weapon_gun4, health: 60, skin: 'trooper',
+        fireInterval: 1100, burst: 3, burstGap: 200, range: 300, turnTime: 1.6, viewDistance: 480,
+    },
+    [ENEMY_KIND.TIGER]: {
+        ...ANIMAL, label: 'Tiger', health: 10, footprint: FOOTPRINT.PAW,
+        fov: deg(140), viewDistance: 380, turnTime: 1, hitRadius: 24,
+        patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 3, attackRate: 700, reach: 46,
+    },
+    [ENEMY_KIND.BEAR]: {
+        ...ANIMAL, label: 'Bear', health: 24, footprint: FOOTPRINT.BEAR,
+        fov: deg(120), viewDistance: 300, turnTime: 2, hitRadius: 28,
+        patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 5, attackRate: 1000, reach: 50,
+    },
+    [ENEMY_KIND.ELEPHANT]: {
+        ...ANIMAL, label: 'Elephant', health: 45, footprint: FOOTPRINT.ELEPHANT,
+        fov: deg(110), viewDistance: 260, turnTime: 3.2, hitRadius: 38,
+        patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 8, attackRate: 1400, reach: 66, aggro: 'hurt',
+    },
+};
+
+/** Smallest signed difference between two angles, in -PI..PI. */
+function angleDiff(from, to) {
+    let diff = (to - from) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return diff;
+}
+
+function isFreeSpot(x, y) {
+    return x > game.boardWidthFrom && x < game.boardWidthTo
+        && y > game.boardHeightFrom && y < game.boardHeightTo
+        && !isOnBlock(x, y, BODY_RADIUS);
+}
+
+export class Enemy extends Unit {
+    constructor(x, y, options) {
+        const config = {...ENEMY_KINDS[options.kind], ...options};
+        super(x, y, config.health, UNIT_TYPE.UNIT, config.weapon || weapon_gun1, config.skin);
+
+        this.ai = true;
+        this.kind = options.kind;
+        this.config = config;
+        this.isAnimal = config.isAnimal;
+        this.isTarget = config.isTarget;
+        this.footprint = config.footprint;
+        this.calmMove = options.move || 'stand';
+
+        this.angle = options.facing || 0;
+        this.baseFacing = this.angle;
+        this.home = game.grid.cellOf(x, y);
+        this.state = ENEMY_STATE.CALM;
+        this.provoked = config.aggro !== 'hurt';
+        this.weaponLowered = true;
+
+        this.lastSeen = null;
+        this.lastSeenAt = 0;
+        this.noise = null;
+        this.suspiciousUntil = 0;
+
+        this.nextShotAt = 0;
+        this.burstLeft = config.burst;
+        this.nextAttackAt = 0;
+        this.attackFlash = 0;
+
+        this.seenBodies = new Set();
+        this.investigating = false;
+
+        this.path = [];
+        this.pathAt = 0;
+        this.pathTarget = null;
+        this.directMove = false;
+        this.patrolTarget = null;
+        this.prevCell = null;
+        this.pauseUntil = 0;
+        this.walkPhase = 0;
+        this.scanPhase = Math.random() * Math.PI * 2;
+    }
+
+    isDead() {
+        return this.health <= 0;
+    }
+
+    isBulletOn(x, y) {
+        return Math.hypot(x - this.x, y - this.y) <= this.config.hitRadius;
+    }
+
+    /** Called by a bullet of the player. */
+    onHit() {
+        this.provoked = true;
+        this.becomeAlert(performance.now());
+        this.lastSeen = {x: game.user.x, y: game.user.y};
+        this.lastSeenAt = performance.now();
+    }
+
+    /**
+     * Called when the player shoots. With no wall between, the shot is heard
+     * from any distance; through walls only within the hearing distance.
+     */
+    onNoise(x, y, now) {
+        if (!this.provoked || this.state === ENEMY_STATE.ALERT) {
+            return;
+        }
+        const isClose = Math.hypot(x - this.x, y - this.y) <= this.config.hearing;
+        if (!isClose && !isLineClear(this.x, this.y, x, y)) {
+            return;
+        }
+        this.state = ENEMY_STATE.SUSPICIOUS;
+        this.noise = {x, y};
+        this.suspiciousUntil = now + SUSPICIOUS_TIME;
+        this.investigating = false;
+        this.patrolTarget = null;
+    }
+
+    /**
+     * A dead body in the view cone: walk to it, gun ready.
+     * Each body is checked once per enemy.
+     */
+    lookForBodies(now) {
+        game.bodies.forEach(body => {
+            if (this.seenBodies.has(body)) return;
+            const distance = Math.hypot(body.x - this.x, body.y - this.y);
+            if (distance > this.config.viewDistance) return;
+            const angle = Math.atan2(body.y - this.y, body.x - this.x);
+            if (Math.abs(angleDiff(this.angle, angle)) > this.config.fov / 2) return;
+            if (!isLineClear(this.x, this.y, body.x, body.y)) return;
+
+            this.seenBodies.add(body);
+            this.state = ENEMY_STATE.SUSPICIOUS;
+            this.noise = {x: body.x, y: body.y};
+            this.investigating = true;
+            this.suspiciousUntil = now + INVESTIGATE_TIME;
+            this.patrolTarget = null;
+        });
+    }
+
+    becomeAlert(now) {
+        if (this.state !== ENEMY_STATE.ALERT) {
+            this.nextShotAt = Math.max(this.nextShotAt, now + this.config.reaction);
+        }
+        this.state = ENEMY_STATE.ALERT;
+        this.patrolTarget = null;
+    }
+
+    canSee(user, distance, angleToUser) {
+        if (!this.provoked || user.isDead()) {
+            return false;
+        }
+        if (distance > FEEL_DISTANCE) {
+            if (distance > this.config.viewDistance) return false;
+            if (Math.abs(angleDiff(this.angle, angleToUser)) > this.config.fov / 2) return false;
+        }
+        return isLineClear(this.x, this.y, user.x, user.y);
+    }
+
+    /**
+     * One AI step. dt - ms since the previous frame.
+     */
+    update(dt, now) {
+        if (this.isDead()) {
+            return;
+        }
+        const user = game.user;
+        const distance = Math.hypot(user.x - this.x, user.y - this.y);
+        const angleToUser = Math.atan2(user.y - this.y, user.x - this.x);
+        const sees = this.canSee(user, distance, angleToUser);
+
+        if (sees) {
+            this.becomeAlert(now);
+            this.lastSeen = {x: user.x, y: user.y};
+            this.lastSeenAt = now;
+        } else if (this.state === ENEMY_STATE.ALERT && now - this.lastSeenAt > MEMORY_TIME) {
+            this.state = ENEMY_STATE.SUSPICIOUS;
+            this.noise = this.lastSeen;
+            this.suspiciousUntil = now + SUSPICIOUS_TIME;
+        } else if (this.state !== ENEMY_STATE.ALERT && this.provoked) {
+            this.lookForBodies(now);
+        }
+
+        if (this.state === ENEMY_STATE.SUSPICIOUS && now > this.suspiciousUntil) {
+            this.state = ENEMY_STATE.CALM;
+            this.baseFacing = this.angle;
+            this.path = [];
+        }
+
+        this.weaponLowered = this.state === ENEMY_STATE.CALM;
+        const runs = this.isAnimal || this.config.onSpot === 'chase';
+        let targetAngle = this.angle;
+        let heading = null;
+
+        if (this.state === ENEMY_STATE.ALERT) {
+            if (sees) {
+                targetAngle = angleToUser;
+                if (this.isAnimal) {
+                    if (distance > this.config.reach * 0.8) {
+                        heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now);
+                    }
+                    this.tryAttack(now, distance, angleToUser);
+                } else {
+                    if (runs && distance > this.config.range) {
+                        heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now);
+                    }
+                    this.tryShoot(now, distance, angleToUser);
+                }
+            } else {
+                const {x, y} = this.lastSeen;
+                targetAngle = Math.atan2(y - this.y, x - this.x);
+                if (runs) {
+                    heading = this.goTo(x, y, this.config.chaseSpeed, now);
+                }
+            }
+        } else if (this.state === ENEMY_STATE.SUSPICIOUS) {
+            const {x, y} = this.noise;
+            if (this.investigating && Math.hypot(x - this.x, y - this.y) < BODY_REACHED) {
+                // Reached the body: look around for the killer.
+                this.investigating = false;
+                this.baseFacing = this.angle;
+                this.suspiciousUntil = now + SUSPICIOUS_TIME * 2;
+            }
+            if (this.investigating) {
+                targetAngle = Math.atan2(y - this.y, x - this.x);
+                heading = this.goTo(x, y, this.config.patrolSpeed, now);
+            } else if (Math.hypot(x - this.x, y - this.y) < BODY_REACHED) {
+                targetAngle = this.baseFacing + Math.sin(now / 700 + this.scanPhase) * deg(120);
+            } else {
+                targetAngle = Math.atan2(y - this.y, x - this.x);
+                if (runs) {
+                    heading = this.goTo(x, y, this.config.patrolSpeed, now);
+                }
+            }
+        } else if (this.calmMove === 'patrol') {
+            heading = this.patrol(now);
+            if (heading === null) {
+                targetAngle = this.baseFacing + Math.sin(now / 900 + this.scanPhase) * 0.6;
+            }
+        } else {
+            targetAngle = this.config.scan
+                ? this.baseFacing + Math.sin(now / 1300 + this.scanPhase) * deg(65)
+                : this.baseFacing;
+        }
+
+        // While moving without seeing you the body looks where it goes.
+        if (heading !== null && !(this.state === ENEMY_STATE.ALERT && sees)) {
+            targetAngle = heading;
+        }
+        this.turnTo(targetAngle, dt);
+
+        if (this.attackFlash > 0) this.attackFlash -= 1;
+    }
+
+    turnTo(targetAngle, dt) {
+        const maxTurn = Math.PI / this.config.turnTime * dt / 1000;
+        const diff = angleDiff(this.angle, targetAngle);
+        this.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
+    }
+
+    /**
+     * Walk to a point: straight when nothing is in the way, otherwise along a grid path.
+     * Returns the heading of the move (or null when it stays).
+     */
+    goTo(tx, ty, speed, now) {
+        const grid = game.grid;
+        const myCell = grid.cellOf(this.x, this.y);
+        const targetCell = grid.cellOf(tx, ty);
+
+        if (now - this.pathAt > PATH_REFRESH || this.pathTarget !== targetCell) {
+            this.pathAt = now;
+            this.pathTarget = targetCell;
+            this.directMove = isLineClear(this.x, this.y, tx, ty, BODY_RADIUS);
+            this.path = this.directMove ? [] : grid.path(myCell, targetCell);
+        }
+
+        let wx = tx, wy = ty;
+        if (!this.directMove) {
+            if (this.path[0] === myCell) {
+                const c = grid.center(myCell);
+                if (Math.hypot(c.x - this.x, c.y - this.y) < 6) this.path.shift();
+            }
+            if (!this.path.length) {
+                return null;
+            }
+            ({x: wx, y: wy} = grid.center(this.path[0]));
+        }
+        return this.step(wx, wy, speed);
+    }
+
+    /** Random walk around the home cell with short pauses. */
+    patrol(now) {
+        if (now < this.pauseUntil) {
+            return null;
+        }
+        const grid = game.grid;
+        if (this.patrolTarget === null) {
+            const myCell = grid.cellOf(this.x, this.y);
+            const homeCol = this.home % 16, homeRow = Math.floor(this.home / 16);
+            const options = grid.neighbors(myCell).filter(cell =>
+                Math.abs(cell % 16 - homeCol) + Math.abs(Math.floor(cell / 16) - homeRow) <= 3);
+            const fresh = options.filter(cell => cell !== this.prevCell);
+            const pick = (fresh.length ? fresh : options);
+            if (!pick.length) {
+                return null;
+            }
+            this.prevCell = myCell;
+            this.patrolTarget = pick[Math.floor(Math.random() * pick.length)];
+        }
+        const {x, y} = grid.center(this.patrolTarget);
+        if (Math.hypot(x - this.x, y - this.y) < 3) {
+            this.patrolTarget = null;
+            this.baseFacing = this.angle;
+            if (Math.random() < 0.35) {
+                this.pauseUntil = now + 700 + Math.random() * 1500;
+            }
+            return null;
+        }
+        return this.step(x, y, this.config.patrolSpeed);
+    }
+
+    /**
+     * Move towards a point, sliding along walls. Moves only when roughly facing that way.
+     */
+    step(tx, ty, speed) {
+        const dx = tx - this.x;
+        const dy = ty - this.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 0.5) {
+            return null;
+        }
+        const heading = Math.atan2(dy, dx);
+        if (Math.abs(angleDiff(this.angle, heading)) > RUN_TOLERANCE) {
+            return heading; // turn first
+        }
+        const length = Math.min(speed * game.gameSpeed, distance);
+        const nx = this.x + dx / distance * length;
+        const ny = this.y + dy / distance * length;
+        const oldX = this.x, oldY = this.y;
+
+        if (isFreeSpot(nx, ny)) {
+            this.x = nx;
+            this.y = ny;
+        } else if (isFreeSpot(nx, this.y)) {
+            this.x = nx;
+        } else if (isFreeSpot(this.x, ny)) {
+            this.y = ny;
+        }
+        this.walkPhase += Math.hypot(this.x - oldX, this.y - oldY) * 0.25;
+        return heading;
+    }
+
+    tryShoot(now, distance, angleToUser) {
+        if (now < this.nextShotAt || distance > this.weapon.maxDistance * 0.95) {
+            return;
+        }
+        if (Math.abs(angleDiff(this.angle, angleToUser)) > AIM_TOLERANCE) {
+            return;
+        }
+        if (this.bulletAmount <= 0) {
+            this.reloadGun();
+            this.burstLeft = this.config.burst;
+            this.nextShotAt = now + 1200;
+            return;
+        }
+        // Aim where the gun points (it may still be turning), with a small spread.
+        const spread = (Math.random() - 0.5) * 0.12;
+        this.aimX = this.x + Math.cos(this.angle + spread) * distance;
+        this.aimY = this.y + Math.sin(this.angle + spread) * distance;
+        this.shootSingle();
+
+        this.burstLeft -= 1;
+        if (this.burstLeft > 0) {
+            this.nextShotAt = now + this.config.burstGap;
+        } else {
+            this.burstLeft = this.config.burst;
+            this.nextShotAt = now + this.config.fireInterval;
+        }
+    }
+
+    tryAttack(now, distance, angleToUser) {
+        if (now < this.nextAttackAt || distance > this.config.reach) {
+            return;
+        }
+        if (Math.abs(angleDiff(this.angle, angleToUser)) > 0.9) {
+            return;
+        }
+        game.user.health -= this.config.damage;
+        this.attackFlash = 10;
+        this.nextAttackAt = now + this.config.attackRate;
+    }
+
+    render(_directionX, _directionY, ctx) {
+        if (this.isDead()) {
+            this.isAnimal ? drawDeadAnimal(ctx, this) : drawDeadUnit(ctx, this);
+            return;
+        }
+        if (this.isAnimal) {
+            drawAnimal(ctx, this);
+            return;
+        }
+        drawShadow(ctx, this.x, this.y);
+        drawUnit(ctx, this);
+        if (this.showFireFromGunImage > 0) {
+            this.showFireFromGunImage -= 1;
+        }
+    }
+
+    renderCone(ctx) {
+        if (this.isDead() || !this.provoked) {
+            return;
+        }
+        drawVisionCone(ctx, this.x, this.y, this.angle, this.config.fov, this.config.viewDistance,
+            this.state === ENEMY_STATE.ALERT);
+    }
+
+    renderBars(ctx) {
+        if (this.isDead()) {
+            return;
+        }
+        const offsetY = this.kind === ENEMY_KIND.ELEPHANT ? 14 : 0;
+        drawUnitBars(ctx, this, {showAmmoText: false, showAmmoBar: !this.isAnimal, offsetY});
+        const mark = {[ENEMY_STATE.ALERT]: '!', [ENEMY_STATE.SUSPICIOUS]: '?'}[this.state];
+        if (mark) {
+            drawAlertMarker(ctx, this.x, this.y - 64 - offsetY - (this.isAnimal ? 0 : 8), mark);
+        }
+    }
+}
+
+/**
+ * Create mission enemies from parsed level data ({kind, index, facing, ...}).
+ */
+export function createMissionEnemies(levelEnemies) {
+    return levelEnemies.map(({index, ...options}) => {
+        const {x, y} = game.grid.center(index);
+        return new Enemy(x, y, options);
+    });
+}

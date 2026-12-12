@@ -2,6 +2,7 @@ export const GUN_TYPE = {
     PISTOL: 'PISTOL',
     AK47: 'AK47',
     GUN: 'GUN',
+    PLASMA: 'PLASMA',
 }
 
 export const UNIT_TYPE = {
@@ -13,10 +14,27 @@ export const ENEMY_TYPE = {
     PISTOL: 'PISTOL',
     AK47: 'AK47',
     GUN: 'GUN',
+    PLASMA: 'PLASMA',
 }
 
 export const INTERACTION_TYPE = {
     ADD_BLOCK: 'ADD_BLOCK',
     ADD_ENEMY: 'ADD_ENEMY',
     ADD_USER_POSITION: 'ADD_USER_POSITION',
+}
+// Enemies of the "Stop the Gangsters" mission.
+export const ENEMY_KIND = {
+    PISTOL: 'PISTOL',
+    AK47: 'AK47',
+    SHOTGUN: 'SHOTGUN',
+    PLASMA: 'PLASMA',
+    BOSS: 'BOSS',
+    TIGER: 'TIGER',
+    BEAR: 'BEAR',
+    ELEPHANT: 'ELEPHANT',
+}
+
+export const PLAY_MODE = {
+    CLASSIC: 'CLASSIC',
+    MISSION: 'MISSION',
 }

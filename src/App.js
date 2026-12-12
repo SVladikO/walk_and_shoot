@@ -4,11 +4,13 @@ import './App.css';
 import PlayRoomPage from "./page/play-room/play-room.page.jsx";
 import MenuPage from "./page/menu/menu.page.jsx";
 import EditLevelPage from './page/edit-level/edit-level.page.jsx'
+import MissionPage from './page/mission/mission.page.jsx'
 
 export const URL = {
     PLAY_ROOM: '/play',
     MENU: '/',
-    EDIT_LEVEL: '/edit'
+    EDIT_LEVEL: '/edit',
+    MISSION: '/mission',
 }
 
 function App() {
@@ -18,6 +20,7 @@ function App() {
                 <Route path={URL.PLAY_ROOM} element={<PlayRoomPage/>}/>
                 <Route path={URL.MENU} element={<MenuPage/>}/>
                 <Route path={URL.EDIT_LEVEL} element={<EditLevelPage/>}/>
+                <Route path={URL.MISSION} element={<MissionPage/>}/>
             </Routes>
         </BrowserRouter>
     );

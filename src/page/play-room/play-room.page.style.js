@@ -1,88 +1,253 @@
-import styled from "styled-components";
+import styled, {css, keyframes} from "styled-components";
+import {colors, displayFont} from '../../utils/theme';
 
 export const Wrapper = styled.div`
     overflow: hidden;
+    background: #e8b27a;
 `;
+
 export const HeaderWrapper = styled.div`
     position: absolute;
-    left: 0;
-    right: 0;
-    //background: #eabd41;
+    top: 6px;
+    left: 6px;
+    right: 6px;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    padding: 0 10px;
-    z-index: 1;  
+    gap: 6px;
+    z-index: 1;
+    pointer-events: none;
+
+    & > * {
+        pointer-events: auto;
+    }
 `;
 
 export const LineGroup = styled.div`
     display: flex;
-    gap: 15px;
-    align-items: center;
-
-    & > svg {
-        height: 40px;
-        width: 40px;
-    }
-`;
-
-export const SettingsWrapper = styled.div`
-    position: absolute;
-    top: 70px;
-    width: 100%;
-`;
-
-export const SettingsInnerWrapper = styled.div`
-    min-height: 200px;
-    width: 400px;
-    padding: 20px 40px;
-    margin: 0 auto;
-    color: white;
-    background: #45516a;
-    border: solid 1px black;
-    display: flex;
-    justify-content: space-between;
-    flex-direction: column;
+    gap: 4px;
     align-items: stretch;
-    gap: 10px;
-    
-    & > div {
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        align-items: stretch;
-        gap: 10px;
+`;
+
+const panel = css`
+    background: ${colors.bg};
+    border: 2px solid ${colors.bgDark};
+    border-radius: 5px;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+`;
+
+export const Avatar = styled.canvas`
+    ${panel};
+    width: 35px;
+    height: 35px;
+    box-sizing: border-box;
+    background: ${colors.bg};
+`;
+
+export const StatusPanel = styled.div`
+    ${panel};
+    ${displayFont};
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 130px;
+    height: 35px;
+    box-sizing: border-box;
+    padding: 2px 7px;
+    color: ${colors.cream};
+
+    & > div:first-child {
+        font-size: 14px;
+        line-height: 1;
     }
 `;
 
-export const SettingsItemWrapper = styled.div`
+export const HealthRow = styled.div`
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    svg {
+        width: 11px;
+        height: 11px;
+        flex: none;
+    }
+`;
+
+export const HealthBar = styled.div`
+    position: relative;
+    flex: 1;
+    height: 8px;
+    background: ${colors.cream};
+    border: 1px solid ${colors.bgDark};
+    border-radius: 5px;
+    overflow: hidden;
+
+    &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        width: ${p => p.$value}%;
+        background: ${colors.red};
+        border-radius: 4px;
+        transition: width 0.2s;
+    }
+`;
+
+export const IconButton = styled.button`
+    ${panel};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 35px;
+    height: 35px;
+    box-sizing: border-box;
+    padding: 0;
+    cursor: pointer;
+    transition: transform 0.1s;
+
+    &:hover {
+        transform: translateY(-2px) rotate(20deg);
+    }
+
+    svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    color: ${colors.cream};
+`;
+
+// ------------------------------------------------------------ popups
+
+export const Overlay = styled.div`
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(20, 41, 43, 0.55);
+`;
+
+export const Popup = styled.div`
+    ${displayFont};
+    width: 420px;
+    max-width: calc(100vw - 40px);
+    padding: 24px 32px 28px;
+    color: ${colors.ink};
+    background: ${colors.cream};
+    border: 4px solid ${colors.ink};
+    border-radius: 12px;
+    box-shadow: 0 8px 0 rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+`;
+
+export const Title = styled.div`
+    ${displayFont};
+    text-align: center;
+    font-size: 48px;
+    line-height: 1;
+    margin: 0 0 10px;
+    color: ${colors.cream};
+    text-shadow: 2px 2px 0 ${colors.red}, 4px 4px 0 ${colors.ink};
+    -webkit-text-stroke: 1px ${colors.ink};
+`;
+
+export const SettingsItemWrapper = styled.label`
     display: flex;
     justify-content: space-between;
     align-items: center;
+    font-size: 22px;
+    padding: 4px 0;
+    border-bottom: 1px dashed rgba(20, 48, 51, 0.25);
+    cursor: pointer;
 `;
+
+export const Toggle = styled.button`
+    position: relative;
+    width: 52px;
+    height: 28px;
+    flex: none;
+    cursor: pointer;
+    border-radius: 14px;
+    border: 2px solid ${colors.ink};
+    background: ${p => p.$on ? colors.red : '#cdbfa5'};
+    transition: background 0.15s;
+
+    &::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: ${p => p.$on ? '26px' : '2px'};
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: ${colors.cream};
+        border: 2px solid ${colors.ink};
+        box-sizing: border-box;
+        transition: left 0.15s;
+    }
+`;
+
 export const MoreLessWrapper = styled.div`
     display: flex;
     justify-content: space-between;
     align-items: center;
-    
+    font-size: 22px;
+    padding: 4px 0;
+
     & > div {
         display: flex;
-        gap: 10px;
+        gap: 12px;
         align-items: center;
-    }
-    
-    & > div > button {
-        min-width: 40px !important;
+        font-size: 26px;
     }
 `;
 
-export const Title = styled.div`
-    text-align: center;
-    margin: 0 0 20px;
+export const ButtonRow = styled.div`
+    display: flex;
+    gap: 12px;
+    margin-top: 14px;
+
+    & > button {
+        flex: 1;
+    }
+`;
+
+export const GameButton = styled.button`
+    ${displayFont};
+    cursor: pointer;
+    font-size: 26px;
+    line-height: 1.1;
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 2px solid ${colors.ink};
+    color: ${p => p.$primary ? colors.cream : colors.ink};
+    background: ${p => p.$primary ? colors.red : 'transparent'};
+    transition: filter 0.15s, transform 0.1s;
+
+    &:hover {
+        filter: brightness(1.1);
+    }
+
+    &:active {
+        transform: translateY(1px);
+    }
+
+    ${p => p.$small && css`
+        font-size: 22px;
+        padding: 0;
+        width: 36px;
+        height: 36px;
+    `}
 `;
 
 export const CanvasBoardWrapper = styled.div`
-  position: relative;
+    position: relative;
     height: 100vh;
 `;
 
@@ -92,4 +257,84 @@ export const CanvasBoard = styled.canvas`
     left: 0;
 `;
 
+const bannerFade = keyframes`
+    0% { opacity: 0; transform: translate(-50%, -12px); }
+    10% { opacity: 1; transform: translate(-50%, 0); }
+    80% { opacity: 1; }
+    100% { opacity: 0; visibility: hidden; }
+`;
 
+/** Level name and brief, shown for a few seconds when a mission level starts. */
+export const LevelBanner = styled.div`
+    ${displayFont};
+    position: absolute;
+    top: 90px;
+    left: 50%;
+    z-index: 1;
+    max-width: min(560px, calc(100vw - 40px));
+    padding: 12px 28px 14px;
+    text-align: center;
+    color: ${colors.cream};
+    background: rgba(20, 41, 43, 0.88);
+    border: 3px solid ${colors.cream};
+    border-radius: 10px;
+    pointer-events: none;
+    animation: ${bannerFade} 5s ease forwards;
+
+    small {
+        font-size: 18px;
+        color: ${colors.sand};
+    }
+
+    div {
+        font-size: 44px;
+        line-height: 1;
+        font-style: italic;
+        text-shadow: 2px 2px 0 ${colors.red};
+    }
+
+    p {
+        margin: 6px 0 0;
+        font-family: system-ui, sans-serif;
+        font-size: 15px;
+        letter-spacing: 0;
+    }
+`;
+
+export const ResultStars = styled.div`
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    font-size: 52px;
+    line-height: 1;
+
+    span {
+        color: rgba(20, 48, 51, 0.2);
+    }
+
+    span[data-on="true"] {
+        color: #f3b33d;
+        text-shadow: 2px 2px 0 ${colors.ink};
+    }
+`;
+
+export const ResultTable = styled.table`
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 22px;
+
+    td {
+        padding: 4px 0;
+        border-bottom: 1px dashed rgba(20, 48, 51, 0.25);
+    }
+
+    td:last-child {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    small {
+        font-size: 16px;
+        opacity: 0.6;
+    }
+`;

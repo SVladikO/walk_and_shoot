@@ -1,5 +1,5 @@
 import {ENEMY_TYPE} from "./types";
-import {getAkUnit, getGunUnit, getPistolUnit} from "./constructors";
+import {getAkUnit, getGunUnit, getPistolUnit, getPlasmaUnit} from "./constructors";
 import {game} from './game';
 
 export function getScreen(width, height) {
@@ -76,6 +76,11 @@ export function getScreen(width, height) {
                     case ENEMY_TYPE.GUN:
                         getEnemyFunc = getGunUnit;
                         break;
+                    case ENEMY_TYPE.PLASMA:
+                        getEnemyFunc = getPlasmaUnit;
+                        break;
+                    default:
+                        getEnemyFunc = getPistolUnit;
                 }
 
                 return getEnemyFunc(x + game.boardWidthFrom, y  + game.boardHeightFrom, levelEnemy.isWalk);

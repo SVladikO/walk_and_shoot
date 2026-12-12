@@ -1,7 +1,11 @@
-import {isUnutVisiable, renderRectangle, showGameOver,} from "./utils";
+import {isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {style} from "./settings";
+import {drawArena} from "./sprites";
+import {WEAPONS} from "./gun";
+import {createGrid} from "./grid";
+import {createMissionEnemies} from "./enemy";
+import {Footprints} from "./footprints";
 
 const distanceFromBorder = 70;
 
@@ -16,18 +20,25 @@ function getUserCoordinatesFromPosition({colIndex, rowIndex}, {screenStepX, scre
 class Game {
     init({
              onSetIsUserDead,
+             onLevelComplete = () => {},
+             onUserDied = () => {},
              isUserSoundEnabled,
              gameSpeed,
              isEnemySoundEnabled,
              isBulletFlyLimited,
              isUserControlBulletDirection,
              isBigBulletsImageEnabled,
-             isVisibleAllEnemy
+             isVisibleAllEnemy,
+             isAutoShoot,
          }) {
         this.onSetIsUserDead = onSetIsUserDead;
+        this.onLevelComplete = onLevelComplete;
+        this.onUserDied = onUserDied;
+        this.footprints = new Footprints();
         this.isUserControlBulletDirection = isUserControlBulletDirection;
         this.isBigBulletsImageEnabled = isBigBulletsImageEnabled;
         this.isVisibleAllEnemy = isVisibleAllEnemy;
+        this.isAutoShoot = !!isAutoShoot;
 
         ////// BORD RELATED \\\\\\\
 
@@ -50,7 +61,6 @@ class Game {
         this.ctx = this.canvas_board.getContext("2d");
         this.ctx.canvas.width = this.boardWidth;
         this.ctx.canvas.height = this.boardHeigh;
-        this.moveDrawPoint(this.ctx)
 
         this.mousePositionX = 0;
         this.mousePositionY = 0;
@@ -83,8 +93,25 @@ class Game {
          */
         this.screenMainCanvas = getScreen(this.getWidthLength(), this.getHeightLength());
         this.inPlay = true;
-        const userStartCoordinates = getUserCoordinatesFromPosition(level.userStartPosition, this.screenMainCanvas);
-        this.user = getUser(userStartCoordinates.x, userStartCoordinates.y);
+        this.isFinished = false;
+        this.level = level;
+        this.grid = createGrid({
+            blockIds: level.blockIds,
+            stepX: this.screenMainCanvas.screenStepX,
+            stepY: this.screenMainCanvas.screenStepY,
+            fromX: this.boardWidthFrom,
+            fromY: this.boardHeightFrom,
+        });
+        this.footprints.clear();
+        this.bodies = [];               // dead units other enemies can find
+        this.stats = {shots: 0, hits: 0, kills: 0, animals: 0};
+        this.elapsed = 0;               // ms of real play, pauses excluded
+        this.lastFrameAt = performance.now();
+
+        const userStartCoordinates = level.userStartIndex !== undefined
+            ? this.grid.center(level.userStartIndex)
+            : getUserCoordinatesFromPosition(level.userStartPosition, this.screenMainCanvas);
+        this.user = getUser(userStartCoordinates.x, userStartCoordinates.y, undefined, level.userHealth);
         this.user.reloadGun();
         this.flyBullets = [];
         this.rectangles = this.screenMainCanvas.getBoxes(level.blockIds);
@@ -97,7 +124,10 @@ class Game {
                 yTo
             ]));
 
-        this.enemies = this.screenMainCanvas.getEnemies(level.enemies);
+        this.enemies = level.isMission
+            ? createMissionEnemies(level.enemies)
+            : this.screenMainCanvas.getEnemies(level.enemies);
+        this.arenaSeed = level.blockIds.reduce((sum, id) => sum + id, 1);
 
         this.prepareStaticBoard()
         this._addListeners();
@@ -106,16 +136,20 @@ class Game {
         loop();
 
         function loop() {
-            console.log('loop', 1)
-
-            if (self?.user?.isDead()) {
+            if (self.inPlay && self?.user?.isDead()) {
+                self.renderFinalFrame();
+                self.onUserDied();
                 self.stop();
+                return;
             }
 
             if (self.inPlay) {
                 self.drawAll();
             }
 
+            if (self.isFinished) {
+                return;
+            }
             self.myReqId = window.requestAnimationFrame(loop);
         }
 
@@ -124,32 +158,70 @@ class Game {
 
     prepareStaticBoard() {
         this.clearCanvas(this.static_ctx);
-        const img = document.getElementById("sandBgId");
-        this.static_ctx.drawImage(img, 0, 0, this.boardWidth, this.boardHeigh)
-        // renderRectangle(this.static_ctx, [0, 0, this.boardWidth, this.boardHeigh], '#f7ff00')
-        // renderRectangle(this.static_ctx, [this.boardWidthFrom, this.boardHeightFrom, this.getWidthLength(), this.getHeightLength()], '#f2a739b3')
-        // this.moveDrawPoint(this.static_ctx)
-        this.rectanglesForActiveBoard.map(rec => renderRectangle(this.static_ctx, rec))
+        drawArena(this.static_ctx, {
+            width: this.boardWidth,
+            height: this.boardHeigh,
+            border: distanceFromBorder,
+            blocks: this.rectanglesForActiveBoard,
+            seed: this.arenaSeed,
+        });
+    }
 
-        //Render room border to let players see where they can walk.
-        const fromX = distanceFromBorder;
-        const fromY = distanceFromBorder;
-        const toX = this.boardWidth - distanceFromBorder * 2;
-        const toY = this.boardHeigh - distanceFromBorder * 2;
-        const options = {
-            isBgEnabled: false,
-            borderColor: style.board.borderColor
-        };
-        renderRectangle(this.static_ctx, [fromX, fromY, toX, toY], options)
+    /**
+     * Give the player another gun (header slots or keys 1-3).
+     */
+    setUserWeapon(weapon) {
+        if (!this.user || this.user.isDead()) {
+            return;
+        }
+        this.user.setWeapon(weapon);
+    }
+
+    /**
+     * Last frame after the player died: show the player's body among the enemies.
+     */
+    renderFinalFrame() {
+        this.clearCanvas(this.ctx);
+        const visibleEnemies = this.enemies.filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy);
+        visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
+        this.user.render(this.mousePositionX, this.mousePositionY, this.ctx);
+        visibleEnemies.forEach(enemy => enemy.renderBars(this.ctx));
     }
 
     stop() {
-        this.inPlay = false;
+        this.halt();
         this.onSetIsUserDead(true)
+    }
+
+    /** Stop the loop and input without reporting anything. */
+    halt() {
+        this.inPlay = false;
+        this.isFinished = true;
         this.enemies = [];
         this.rectangles = [];
         this.stopAnimation();
-        this.removeListeners();
+        this.removeListeners?.();
+    }
+
+    /** All gangsters are down: report the result of the level. */
+    completeLevel() {
+        const result = {
+            time: Math.round(this.elapsed / 100) / 10,
+            kills: this.stats.kills,
+            animals: this.stats.animals,
+            shots: this.stats.shots,
+            hits: this.stats.hits,
+            accuracy: this.stats.shots ? this.stats.hits / this.stats.shots : 0,
+            healthLeft: Math.max(0, this.user.health) / this.user.maxHealth,
+        };
+        this.halt();
+        this.onLevelComplete(result);
+    }
+
+    /** The player fired: enemies within hearing distance turn to the sound. */
+    makeNoise(x, y) {
+        const now = performance.now();
+        this.enemies.forEach(enemy => enemy.ai && enemy.onNoise(x, y, now));
     }
 
     drawAll() {
@@ -157,37 +229,62 @@ class Game {
             return
         }
         this.clearCanvas(this.ctx);
-        // this.rectanglesForActiveBoard.map(rec => renderRectangle(this.static_ctx, rec, 'orange'))
-        this.flyBullets.forEach(bullet => bullet.move());
-        this.flyBullets.forEach(bullet => bullet.render());
-        this.flyBullets = this.flyBullets.filter(bullet => !bullet.isDead);
-        this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
-        this.enemies.forEach(enemy => enemy.unitRandomDirection())
-        this.enemies.forEach(enemy => enemy.move())
+        const now = performance.now();
+        const dt = Math.min(50, now - this.lastFrameAt);   // pauses do not count
+        this.lastFrameAt = now;
+        this.elapsed += dt;
+
+        this.flyBullets.forEach(bullet => bullet.move());
+        this.flyBullets = this.flyBullets.filter(bullet => !bullet.isDead);
+
+        this.enemies.forEach(enemy => {
+            if (enemy.ai) {
+                enemy.update(dt, now);
+            } else {
+                enemy.unitRandomDirection();
+                enemy.move();
+            }
+        });
         // Render dead enemies to static board
-        this.enemies.forEach(enemy => enemy.isDead() && enemy.render(this.user.x, this.user.y, this.static_ctx));
+        this.enemies.forEach(enemy => {
+            if (!enemy.isDead()) return;
+            enemy.render(this.user.x, this.user.y, this.static_ctx);
+            this.bodies.push({x: enemy.x, y: enemy.y});
+            this.stats.kills += 1;
+            if (enemy.isAnimal) this.stats.animals += 1;
+        });
         // Delete dead enemies from array
         this.enemies = this.enemies.filter(enemy => !enemy.isDead());
 
-        this.enemies
-            // .filter(unit => this.user.isVisibleForMe(unit.x, unit.y))
-            .filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy)
-            .forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx))
+        this.enemies.forEach(enemy => this.footprints.track(enemy, now));
+        this.footprints.track(this.user, now);
+        this.footprints.draw(this.ctx, now);
 
+        const visibleEnemies = this.enemies
+            .filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy);
 
-        // this.enemies = this.enemies.filter(unit => !unit.isDead())
+        visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
+        visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
+        this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
+
+        this.flyBullets.forEach(bullet => bullet.render());
+
+        // Bars on top of everything so they are never covered.
+        visibleEnemies.forEach(enemy => enemy.renderBars(this.ctx));
+        this.user.renderBars(this.ctx);
 
         showGameOver(this);
 
-        this.renderEnd();
-        this.user.move();
-    }
+        if (this.isAutoShoot) {
+            this.user.shootAuto(performance.now());
+        }
 
-    renderEnd() {
-        this.ctx.beginPath();
-        this.ctx.font = "30px Arial";
-        // this.ctx.fillText('FINISH', this.finishCoordinates.x, this.finishCoordinates.y);
+        this.user.move();
+
+        if (this.level.isMission && !this.user.isDead() && !this.enemies.some(enemy => enemy.isTarget)) {
+            this.completeLevel();
+        }
     }
 
     getWidthLength() {
@@ -196,14 +293,6 @@ class Game {
 
     getHeightLength() {
         return this.boardHeightTo - this.boardHeightFrom;
-    }
-
-    moveDrawPoint(ctx) {
-        ctx.translate(this.boardWidthFrom, this.boardHeightFrom) // move start point
-    }
-
-    moveBackDrawPoint(ctx) {
-        ctx.translate(0, 0) // move start point
     }
 
     clearCanvas(ctx) {
@@ -223,11 +312,26 @@ class Game {
             if (e.key === ' ') {
                 self.user.reloadGun();        // reload weapon
             }
+            const weapon = WEAPONS[Number(e.key) - 1];
+            if (weapon) {
+                self.setUserWeapon(weapon);   // switch gun with 1-3
+            }
 
             self.drawAll();
         }
 
-        const onMouseDown = () => self.user.shootSingle();
+        // Shoot only when clicking the board, not the HUD.
+        const onMouseDown = e => {
+            if (e.target.tagName !== 'CANVAS' || !self.inPlay) {
+                return;
+            }
+            if (self.isAutoShoot) {
+                self.user.isShootEnabled = true;    // the loop keeps firing while held
+                self.user.shootAuto(performance.now());
+            } else {
+                self.user.shootSingle();
+            }
+        };
 
         const onMouseUp = () => self.user.isShootEnabled = false;
         const disableOppositeMove = e => self.inPlay && self.user.disableMove(e.key)
@@ -240,7 +344,7 @@ class Game {
 
         const intervalId = setInterval(() => {
             this.enemies
-                // .filter(unit => game.user.isVisibleForMe(unit.x, unit.y))
+                .filter(enemy => !enemy.ai)   // mission enemies shoot on their own
                 .filter(enemy => isUnutVisiable(enemy, this))
                 .forEach(enemy => game.inPlay && enemy.shootSingle())
         }, 1000)

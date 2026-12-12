@@ -2,12 +2,9 @@ import {GUN_TYPE} from './types';
 
 //pistol
 export const weapon_gun1 = {
-    imageId: 'gun1_in_hand_id',
-    imageFireId: 'gun1_fire_effect_id',
-    imageFlyBulletId: 'gun1_bullet_fly_id',
-    imgFirePositionY: -23,
-    imgFirePositionX: 20,
+    name: 'Pistol',
     type: GUN_TYPE.PISTOL,
+    fireRate: 220, // ms between shots in auto mode
     bulletAmount: 8,
     reloadBulletAmount: 8,
     maxDistance: 1000,
@@ -24,12 +21,9 @@ export const weapon_gun1 = {
 
 //ak
 export const weapon_gun2 = {
-    imageId: 'gun2_in_hand_id',
-    imageFireId: 'gun2_fire_effect_id',
-    imageFlyBulletId: 'gun2_bullet_fly_id',
-    imgFirePositionY: -20,
-    imgFirePositionX: 60,
+    name: 'AK-47',
     type: GUN_TYPE.AK47,
+    fireRate: 100, // ms between shots in auto mode
     bulletAmount: 30,
     reloadBulletAmount: 30,
     maxDistance: 1000,
@@ -61,12 +55,9 @@ export const weapon_gun2 = {
 }
 //gun
 export const weapon_gun3 = {
-    imageId: 'gun3_in_hand_id',
-    imageFireId: 'gun3_fire_effect_id',
-    imageFlyBulletId: 'gun3_bullet_fly_id',
-    imgFirePositionY: -23,
-    imgFirePositionX: 40,
+    name: 'Shotgun',
     type: GUN_TYPE.GUN,
+    fireRate: 650, // ms between shots in auto mode
     bulletAmount: 2,
     reloadBulletAmount: 2,
     maxDistance: 450,
@@ -87,26 +78,25 @@ export const weapon_gun3 = {
     ]),
 }
 
-// const weapon = {
-//     img: {
-//         gun: {
-//             in_bag: gun1_in_bag,
-//             in_hand: gun1_in_hand,
-//             fire_effect: gun1_fire_effect
-//         },
-//         bullet: {
-//             fly: gun1_bullet_fly,
-//             destroyed: gun1_bullet_destroyed,
-//             avaliable: gun1_bullet_avaliable,
-//         }
-//     },
-//     damage: 8,
-//     speed: 2,
-//     sound: {
-//         gun: {
-//             shoot: '',
-//             reload: '',
-//             empty_shoot: '',
-//         }
-//     }
-// }
+//plasma
+export const weapon_gun4 = {
+    name: 'Plasma gun',
+    type: GUN_TYPE.PLASMA,
+    fireRate: 300, // ms between shots in auto mode
+    bulletAmount: 12,
+    reloadBulletAmount: 12,
+    maxDistance: 900,
+    damage: 4,
+    bulletSpeed: 0.75, // plasma orbs fly a bit slower, so they are easy to see
+    sound: {
+        // no dedicated plasma sounds yet
+        reload: './sound/gun1_recharge.mp3',
+        shoot: './sound/gun2_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => ([getBullet(angle)]),
+}
+
+export const WEAPONS = [weapon_gun1, weapon_gun2, weapon_gun3, weapon_gun4];

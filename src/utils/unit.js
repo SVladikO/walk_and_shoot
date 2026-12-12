@@ -4,6 +4,14 @@ import Bullet from './bullet';
 import {style} from './settings';
 import {game} from './game';
 import {getRadianAngle, getRandom, isInCanvas, isInRange, isOnBlock, playSound,} from './utils'
+import {
+    drawDeadUnit,
+    drawSelectionRing,
+    drawShadow,
+    drawUnit,
+    drawUnitBars,
+    getMuzzleLocal,
+} from './sprites';
 
 export class Unit {
     constructor(
@@ -12,7 +20,7 @@ export class Unit {
         health = 100,
         unitType,
         weapon = weapon_gun3,
-        userIconId,
+        skin,
         isRandomMoveEnable,
         step = 1,
         dorRadius = 15,
@@ -24,11 +32,14 @@ export class Unit {
         this.unitType = unitType;
 
         this.isRandomMoveEnable = isRandomMoveEnable;
-        this.isShootEnabled = false;
+        this.isShootEnabled = false; // trigger held (auto mode)
+        this.lastShotAt = 0;
         this.showFireFromGunImage = 0;
         this.weapon = weapon;
         this.bulletAmount = weapon.bulletAmount;
-        this.userIconId = userIconId;
+        this.skin = skin;
+        this.aimX = x + 1;
+        this.aimY = y;
         this.randomMoveDedline = 10;
         this.maxHealth = health;
         this.health = health;
@@ -146,6 +157,21 @@ export class Unit {
     }
 
     /**
+     * Auto mode: keep shooting while the trigger is held, limited by the gun fire rate.
+     */
+    shootAuto(now) {
+        if (!this.isShootEnabled || this.isDead() || now - this.lastShotAt < this.weapon.fireRate) {
+            return;
+        }
+        if (this.bulletAmount <= 0) {
+            this.shootSingle();             // plays the empty-gun click once
+            this.isShootEnabled = false;    // release the trigger, wait for reload
+            return;
+        }
+        this.shootSingle();
+    }
+
+    /**
      * One click one shoot.
      */
     shootSingle() {
@@ -166,11 +192,17 @@ export class Unit {
         }
 
         this.bulletAmount -= 1;
+        this.lastShotAt = performance.now();
         game.isUserSoundEnabled && this.unitType === UNIT_TYPE.USER && playSound(this.weapon.sound.shoot, .1);
         game.isEnemySoundEnabled && this.unitType === UNIT_TYPE.UNIT && playSound(this.weapon.sound.shoot, .1);
         const bullets = this.getBullets()
-        this.showFireFromGunImage = 3;
+        this.showFireFromGunImage = 4;
         game.flyBullets = [...game.flyBullets, ...bullets];
+
+        if (this.unitType === UNIT_TYPE.USER) {
+            game.stats.shots += bullets.length;
+            game.makeNoise(this.x, this.y);   // enemies nearby hear the shot
+        }
     }
 
     /**
@@ -194,124 +226,73 @@ export class Unit {
         this.moveDirection[key.toLowerCase()] = false;
     }
 
-    getBullets() {
-        const startBulletX = this.x + Math.cos(this.angle) * 45;
-        const startBulletY = this.y + Math.sin(this.angle) * 45;
-        return this.weapon.shoot(this.angle, angle => new Bullet(startBulletX, startBulletY, angle, this.weapon, this.unitType));
-    }
-
-    renderBulletText(ctx) {
-        if (this.isDead() || this.unitType !== UNIT_TYPE.USER) {
+    /**
+     * Switch weapon. Any unit can hold any gun.
+     */
+    setWeapon(weapon) {
+        if (this.weapon === weapon) {
             return;
         }
-
-        const x = this.x - 30;
-        const y = this.y - 45;
-
-        ctx.beginPath();
-        ctx.fillStyle = "blue";
-        ctx.font = "12px Arial";
-        ctx.fillText(`${this.bulletAmount}/${this.weapon.reloadBulletAmount} ${this.bulletAmount <= 0 ? ' - reload' : ''}`, x, y);
+        this.weapon = weapon;
+        this.bulletAmount = weapon.bulletAmount;
+        this.showFireFromGunImage = 0;
     }
 
-    renderHealth(ctx) {
+    /**
+     * World coordinates of the gun muzzle (end of the barrel).
+     */
+    getMuzzlePoint() {
+        const {x: lx, y: ly} = getMuzzleLocal(this.weapon);
+        const cos = Math.cos(this.angle);
+        const sin = Math.sin(this.angle);
+        return {
+            x: this.x + lx * cos - ly * sin,
+            y: this.y + lx * sin + ly * cos,
+        };
+    }
+
+    getBullets() {
+        const muzzle = this.getMuzzlePoint();
+        // Aim from the muzzle to the target so the bullet goes where the unit looks,
+        // unless the target is closer than the barrel itself.
+        const muzzleDistance = Math.hypot(muzzle.x - this.x, muzzle.y - this.y);
+        const targetDistance = Math.hypot(this.aimX - this.x, this.aimY - this.y);
+        const angle = targetDistance > muzzleDistance * 1.5
+            ? getRadianAngle(muzzle.x, this.aimX, muzzle.y, this.aimY)
+            : this.angle;
+
+        return this.weapon.shoot(angle, a => new Bullet(muzzle.x, muzzle.y, a, this.weapon, this.unitType));
+    }
+
+    renderBars(ctx) {
         if (this.isDead()) {
             return;
         }
-
-        const x = this.x - 30;
-        const y = this.y - 40;
-
-        const progressHeight = 5;
-        const progressWidth = 60;
-
-        // Progress background.
-        ctx.beginPath();
-        ctx.lineWidth = "4";
-        ctx.fillStyle = "black";
-        ctx.rect(x, y, progressWidth, progressHeight * 2 + 2);
-        ctx.fill();
-
-        /**
-         * progressWidth - this.maxHealth
-         * ???              - this.health
-         */
-        const healthLevel = progressWidth * this.health / this.maxHealth;
-        const healthPercentage = 100 * this.health / this.maxHealth;
-        // Health progress
-        ctx.beginPath();
-        ctx.lineWidth = "4";
-        ctx.fillStyle = getHealthColor(healthPercentage);
-        ctx.rect(x, y, healthLevel, progressHeight);
-        ctx.fill();
-
-        const leftBulletAmount = progressWidth * this.bulletAmount / this.weapon.bulletAmount;
-
-        // Bullets amount progress.
-        ctx.beginPath();
-        ctx.lineWidth = "2";
-        ctx.fillStyle = "#2196F3";
-        ctx.rect(x, y + progressHeight + 2, leftBulletAmount, progressHeight);
-        ctx.fill();
-
-        // Border
-        ctx.beginPath();
-        ctx.lineWidth = "1";
-        ctx.strokeStyle = "black";
-        ctx.rect(x, y, progressWidth, progressHeight * 2 + 2);
-        ctx.stroke();
-
-        function getHealthColor(health) {
-            if (health <= 30) {
-                return '#fa2121';
-            } else if (health <= 60) {
-                return '#f09121';
-            } else if (health <= 100) {
-                return '#21f021';
-            }
-        }
+        drawUnitBars(ctx, this, {showAmmoText: this.unitType === UNIT_TYPE.USER});
     }
 
     render(directionX, directionY, ctx) {
-        this.updateAngle(directionX, directionY)
-
-        this.renderHealth(ctx);
-        this.renderBulletText(ctx);
-
-        ctx.beginPath();
-        //  ctx.arc(this.x, this.y, style.user.dorRadius, 0, 300);
-        //  ctx.stroke();
-
-
-        ctx.translate(this.x, this.y)      // 1. Set x,y where we will rotate.
-        ctx.rotate(this.angle)             // 2. Rotate
-        ctx.translate(-this.x, -this.y)    // 3. Move back coordinates to (HZ)
-
-        if (!this.isDead()) {
-            // 4. Draw gun
-            const weaponImg = document.getElementById(this.weapon.imageId);
-
-            ctx.drawImage(weaponImg, this.x, this.y - 5, 75, 40);
-
-            // 4. Draw fire
-            if (this.showFireFromGunImage) {
-                const fireImg = document.getElementById(this.weapon.imageFireId);
-                ctx.drawImage(fireImg, this.x + this.weapon.imgFirePositionX, this.y + this.weapon.imgFirePositionY, 75, 40);
-                this.showFireFromGunImage -= 1;
-            }
+        if (this.isDead()) {
+            drawDeadUnit(ctx, this);
+            return;
         }
 
-        const userIconId1 = document.getElementById(this.isDead() ? 'unitDeadIconId' : this.userIconId);
+        this.updateAngle(directionX, directionY);
 
-        ctx.drawImage(userIconId1, this.x - 30, this.y - 25, 50, 50);
+        drawShadow(ctx, this.x, this.y);
+        if (this.unitType === UNIT_TYPE.USER) {
+            drawSelectionRing(ctx, this.x, this.y);
+        }
+        drawUnit(ctx, this);
 
-        ctx.rotate(-this.angle)             // 5. Rotate back
-        ctx.setTransform(1, 0, 0, 1, 0, 0); // 6. Reset center back.
-
-        // ctx.arc(this.x, this.y, 40, 0, 2 * Math.PI);
+        if (this.showFireFromGunImage > 0) {
+            this.showFireFromGunImage -= 1;
+        }
     }
 
     updateAngle(toX, toY) {
+        this.aimX = toX;
+        this.aimY = toY;
         this.angle = getRadianAngle(this.x, toX, this.y, toY)
     }
 

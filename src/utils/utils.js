@@ -139,3 +139,19 @@ export function isUnutVisiable(unit, game) {
         return dots;
     }
 }
+
+/**
+ * Is the straight line between two points free of blocks?
+ * With `radius` it checks a corridor wide enough for a body of that radius.
+ */
+export function isLineClear(fromX, fromY, toX, toY, radius = 1) {
+    const distance = getDistance(fromX, toX, fromY, toY);
+    const steps = Math.ceil(distance / 4);
+    for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        if (isOnBlock(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, radius)) {
+            return false;
+        }
+    }
+    return true;
+}

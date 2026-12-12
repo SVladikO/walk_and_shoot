@@ -2,6 +2,7 @@ import {configureStore, createSlice} from '@reduxjs/toolkit'
 import {game} from "../utils/game";
 import {LOCAL_STORAGE_KEY, LocalStorage} from "../utils/localStorage";
 import {levels} from "../utils/levels.data";
+import {PLAY_MODE} from "../utils/types";
 
 const defaultState = {
     selectedLevel: 1,
@@ -16,10 +17,19 @@ const defaultState = {
     isUserControlBulletDirection: false,
     isBigBulletsImageEnabled: false,
     isVisibleAllEnemy: false,
-    levels
+    isAutoShoot: false,
+    levels,
+    playMode: PLAY_MODE.CLASSIC,
+    selectedMissionLevel: 0,
+    // Results per mission level: {attempts, wins, best: {...result, stars}, last: {...result, stars, won}}
+    missionProgress: {},
 }
 
-const state = LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app || defaultState;
+// Saved state may come from an older version: fill in new fields from defaults.
+const state = {...defaultState, ...LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app};
+
+/** Better run: more stars, then faster. */
+const isBetter = (run, best) => !best || run.stars > best.stars || (run.stars === best.stars && run.time < best.time);
 
 const appSlice = createSlice({
     name: 'app',
@@ -27,7 +37,35 @@ const appSlice = createSlice({
     reducers: {
         setSelectedLevel: ((state, {payload}) => {
             state.selectedLevel = payload;
+            state.playMode = PLAY_MODE.CLASSIC;
         }),
+        selectMissionLevel: (state, {payload}) => {
+            state.selectedMissionLevel = payload;
+            state.playMode = PLAY_MODE.MISSION;
+        },
+        recordMissionAttempt: (state, {payload: levelIndex}) => {
+            const progress = state.missionProgress[levelIndex] || {attempts: 0, wins: 0, best: null, last: null};
+            progress.attempts += 1;
+            state.missionProgress[levelIndex] = progress;
+        },
+        recordMissionFail: (state, {payload: levelIndex}) => {
+            const progress = state.missionProgress[levelIndex];
+            if (progress) {
+                progress.last = {won: false};
+            }
+        },
+        recordMissionWin: (state, {payload: {levelIndex, result}}) => {
+            const progress = state.missionProgress[levelIndex] || {attempts: 1, wins: 0, best: null, last: null};
+            progress.wins += 1;
+            progress.last = {...result, won: true};
+            if (isBetter(result, progress.best)) {
+                progress.best = result;
+            }
+            state.missionProgress[levelIndex] = progress;
+        },
+        resetMissionProgress: state => {
+            state.missionProgress = {};
+        },
         enableUserSound: state => {
             game.isUserSoundEnabled = true;
             state.isUserSoundEnabled = true;
@@ -87,11 +125,23 @@ const appSlice = createSlice({
         setIsVisibleAllEnemy: (state, {payload}) => {
             state.isVisibleAllEnemy = payload;
             game.isVisibleAllEnemy = payload;
+        },
+        setIsAutoShoot: (state, {payload}) => {
+            state.isAutoShoot = payload;
+            game.isAutoShoot = payload;
+            if (!payload && game.user) {
+                game.user.isShootEnabled = false;
+            }
         }
     }
 })
 export const {
     setSelectedLevel,
+    selectMissionLevel,
+    recordMissionAttempt,
+    recordMissionFail,
+    recordMissionWin,
+    resetMissionProgress,
     enableUserSound,
     disableUserSound,
     openSettings,
@@ -107,8 +157,8 @@ export const {
     setIsBulletFlyLimited,
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,
-    setIsVisibleAllEnemy
-
+    setIsVisibleAllEnemy,
+    setIsAutoShoot,
 } = appSlice.actions;
 
 const store = configureStore({

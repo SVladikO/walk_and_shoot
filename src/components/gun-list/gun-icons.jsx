@@ -1,0 +1,61 @@
+import {GUN_TYPE} from '../../utils/types';
+
+// Side-view header icons (different from the top-down guns units hold).
+const CREAM = '#f6e9cf';
+const RED = '#e0332b';
+const OUTLINE = '#0e2224';
+
+const common = {stroke: OUTLINE, strokeWidth: 2, strokeLinejoin: 'round'};
+
+const Pistol = () => (
+    <svg viewBox="0 0 120 50" aria-hidden="true">
+        <path {...common} fill={CREAM}
+              d="M22 12 H96 l4 4 v8 H58 l-4 4 h-6 l-4 -4 h-4 l-8 22 H18 l8 -24 l-6 -2 Z"/>
+        <path {...common} fill="none" d="M46 28 q2 8 -6 8"/>
+        <rect x="30" y="15" width="60" height="3" fill={OUTLINE} opacity="0.35"/>
+    </svg>
+);
+
+const Ak = () => (
+    <svg viewBox="0 0 160 50" aria-hidden="true">
+        <path {...common} fill={RED} d="M4 18 L36 16 L38 28 L10 36 Z"/>
+        <path {...common} fill={CREAM} d="M36 14 H92 V26 H36 Z"/>
+        <path {...common} fill={RED} d="M60 26 h12 l8 20 h-12 Z"/>
+        <path {...common} fill={CREAM} d="M46 26 h8 l-2 10 h-8 Z"/>
+        <path {...common} fill={RED} d="M92 15 H118 V25 H92 Z"/>
+        <path {...common} fill={CREAM} d="M118 17 H152 V22 H118 Z"/>
+        <path {...common} fill={CREAM} d="M138 10 h4 v7 h-4 Z"/>
+    </svg>
+);
+
+const Shotgun = () => (
+    <svg viewBox="0 0 160 50" aria-hidden="true">
+        <path {...common} fill={RED} d="M4 22 L40 16 L44 26 L34 30 L8 38 Z"/>
+        <path {...common} fill={CREAM} d="M40 14 H64 V27 H44 Z"/>
+        <path {...common} fill={CREAM} d="M64 15 H156 V21 H64 Z"/>
+        <path {...common} fill={RED} d="M80 21 H110 V27 H80 Z"/>
+        <path {...common} fill="none" d="M50 27 q2 7 -5 7"/>
+    </svg>
+);
+
+const PLASMA_BLUE = '#4fd8ff';
+
+const Plasma = () => (
+    <svg viewBox="0 0 150 50" aria-hidden="true">
+        <path {...common} fill={CREAM} d="M6 20 L30 14 V30 L10 34 Z"/>
+        <path {...common} fill={CREAM} d="M30 10 H104 Q112 10 112 18 V28 H30 Z"/>
+        <path {...common} fill={CREAM} d="M48 28 h14 l-5 16 h-13 Z"/>
+        <rect {...common} x="44" y="15" width="44" height="9" rx="3" fill={PLASMA_BLUE}/>
+        <path {...common} fill="none" d="M55 15 v9 M66 15 v9 M77 15 v9"/>
+        <path {...common} fill={CREAM} d="M112 14 H130 V30 H112 Z"/>
+        <circle {...common} cx="138" cy="22" r="8" fill={PLASMA_BLUE}/>
+        <circle cx="138" cy="22" r="3.5" fill="#ffffff"/>
+    </svg>
+);
+
+export const GUN_ICONS = {
+    [GUN_TYPE.PISTOL]: Pistol,
+    [GUN_TYPE.AK47]: Ak,
+    [GUN_TYPE.GUN]: Shotgun,
+    [GUN_TYPE.PLASMA]: Plasma,
+};

@@ -1,29 +1,70 @@
-import {Wrapper} from './gun-list.style'
+import {useDispatch, useSelector} from 'react-redux';
 
-import gun1Img from '../../img/gun1_in_bag.webp';
-import gun2Img from '../../img/gun2_in_bag.webp';
-import gun3Img from '../../img/gun3_in_bag.webp';
+import {Ammo, KeyHint, ModeSwitch, Slot, Wrapper} from './gun-list.style'
+import {GUN_ICONS} from './gun-icons';
 
 import {game} from '../../utils/game';
-import {weapon_gun1, weapon_gun2, weapon_gun3} from "../../utils/gun";
+import {WEAPONS} from "../../utils/gun";
+import {setIsAutoShoot} from "../../features/app.slice";
 
-export default function GunList({setUserBulletAmount}) {
-    const setUserGun = gun => {
-        game.user.weapon = gun;
-        game.user.bulletAmount = gun.bulletAmount;
-        setUserBulletAmount(gun.bulletAmount)
-    }
+// One bullet for single mode, a burst of three for auto.
+const BulletsIcon = ({count}) => (
+    <svg viewBox={`0 0 ${count * 8} 16`} aria-hidden="true">
+        {Array.from({length: count}, (_, i) => (
+            <path key={i} transform={`translate(${i * 8} 0)`} fill="currentColor"
+                  d="M1 16 V7 Q1 1 3.5 0 Q6 1 6 7 V16 Z"/>
+        ))}
+    </svg>
+);
+
+/**
+ * Header switcher between single (one shot per click) and auto (hold to fire) mode.
+ */
+function ShootModeSwitch() {
+    const dispatch = useDispatch();
+    const isAutoShoot = useSelector(state => state.app.isAutoShoot);
 
     return (
+        <ModeSwitch
+            type="button"
+            $auto={isAutoShoot}
+            role="switch"
+            aria-checked={!!isAutoShoot}
+            title={isAutoShoot ? 'Auto fire: hold to shoot. Click for single' : 'Single fire: one shot per click. Click for auto'}
+            onClick={() => dispatch(setIsAutoShoot(!isAutoShoot))}
+        >
+            <BulletsIcon count={isAutoShoot ? 3 : 1}/>
+            <span>{isAutoShoot ? 'AUTO' : 'SINGLE'}</span>
+        </ModeSwitch>
+    );
+}
+
+/**
+ * Header gun slots + fire mode switcher. Clicking a slot (or pressing 1-3) gives the player that gun.
+ */
+export default function GunList({weaponType, bulletAmount}) {
+    return (
         <Wrapper>
-            <img src={gun1Img} onClick={() => setUserGun(weapon_gun1)} alt="pistol image"/>
-            <img src={gun2Img} onClick={() => setUserGun(weapon_gun2)} alt="ak47 image"/>
-            <img src={gun3Img} onClick={() => setUserGun(weapon_gun3)} alt="gun image"/>
-            {/*<div id="available_guns" class="themes">*/}
-            {/*    <img onclick="updateWeapon('weapon_gun1')" src="public/img/list_gun1.png" alt=""/>*/}
-            {/*    <img onclick="updateWeapon('weapon_gun2')" src="public/img/list_gun2.png" alt=""/>*/}
-            {/*    <img onclick="updateWeapon('weapon_gun3')" src="public/img/list_gun3.png" alt=""/>*/}
-            {/*</div>*/}
+            {WEAPONS.map((weapon, index) => {
+                const Icon = GUN_ICONS[weapon.type];
+                const isActive = weapon.type === weaponType;
+
+                return (
+                    <Slot
+                        key={weapon.type}
+                        $active={isActive}
+                        title={`${weapon.name} (${index + 1})`}
+                        onClick={() => game.setUserWeapon(weapon)}
+                    >
+                        <KeyHint>{index + 1}</KeyHint>
+                        <Icon/>
+                        {isActive && (
+                            <Ammo $empty={bulletAmount <= 0}>{bulletAmount}/{weapon.reloadBulletAmount}</Ammo>
+                        )}
+                    </Slot>
+                );
+            })}
+            <ShootModeSwitch/>
         </Wrapper>
     )
 }
