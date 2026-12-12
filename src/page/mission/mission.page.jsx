@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {useDispatch, useSelector} from 'react-redux';
-import {useNavigate} from 'react-router';
+import {useNavigate, useParams} from 'react-router';
 
 import {
     BackButton,
@@ -24,7 +24,7 @@ import {
     Wrapper,
 } from './mission.page.style';
 import {resetMissionProgress, selectMissionLevel} from '../../features/app.slice';
-import {getLevelIntel, getMissionLevel, MISSION, MISSION_LEVELS} from '../../utils/mission.data';
+import {getLevelIntel, getMission, getMissionLevel} from '../../utils/mission.data';
 import {ENEMY_KINDS, getEnemyGunTypes} from '../../utils/enemy';
 import {getWeaponByType} from '../../utils/gun';
 
@@ -32,14 +32,14 @@ const MAP_WIDTH = 1000;
 const MAP_HEIGHT = 260;
 
 // Winding road across the map, one stop per level.
-const NODES = MISSION_LEVELS.map((_, i) => ({
-    x: 60 + i * (MAP_WIDTH - 120) / (MISSION_LEVELS.length - 1),
+const getNodes = count => Array.from({length: count}, (_, i) => ({
+    x: 60 + i * (MAP_WIDTH - 120) / (count - 1),
     y: MAP_HEIGHT / 2 + Math.sin(i * 1.25) * 75,
 }));
 
-const ROAD = NODES.reduce((d, {x, y}, i) => {
+const getRoad = nodes => nodes.reduce((d, {x, y}, i) => {
     if (i === 0) return `M ${x} ${y}`;
-    const prev = NODES[i - 1];
+    const prev = nodes[i - 1];
     const midX = (prev.x + x) / 2;
     return `${d} C ${midX} ${prev.y}, ${midX} ${y}, ${x} ${y}`;
 }, '');
@@ -50,54 +50,65 @@ const formatTime = seconds => seconds === undefined
 const percent = value => value === undefined ? '—' : `${Math.round(value * 100)}%`;
 const stars = count => '★'.repeat(count) + '☆'.repeat(3 - count);
 
+/** One page per mission (keyed, so switching missions starts fresh). */
 export default function MissionPage() {
+    const {missionId} = useParams();
+    return <MissionRoadmap key={missionId}/>;
+}
+
+function MissionRoadmap() {
     const navigate = useNavigate();
     const dispatch = useDispatch();
-    const {missionProgress} = useSelector(state => state.app);
+    const {missionId} = useParams();
+    const mission = getMission(missionId);
+    const LEVELS = mission.levels;
+    const NODES = getNodes(LEVELS.length);
+    const ROAD = getRoad(NODES);
+    const missionProgress = useSelector(state => state.app.missionProgress[mission.id]) || {};
 
     const isCompleted = index => (missionProgress[index]?.wins || 0) > 0;
     const isUnlocked = index => index === 0 || isCompleted(index - 1);
-    const nextLevel = MISSION_LEVELS.findIndex((_, i) => isUnlocked(i) && !isCompleted(i));
+    const nextLevel = LEVELS.findIndex((_, i) => isUnlocked(i) && !isCompleted(i));
     const [selected, setSelected] = useState(nextLevel === -1 ? 0 : nextLevel);
 
-    const completedCount = MISSION_LEVELS.filter((_, i) => isCompleted(i)).length;
-    const totalStars = MISSION_LEVELS.reduce((sum, _, i) => sum + (missionProgress[i]?.best?.stars || 0), 0);
+    const completedCount = LEVELS.filter((_, i) => isCompleted(i)).length;
+    const totalStars = LEVELS.reduce((sum, _, i) => sum + (missionProgress[i]?.best?.stars || 0), 0);
 
     const play = index => {
-        dispatch(selectMissionLevel(index));
+        dispatch(selectMissionLevel({missionId: mission.id, levelIndex: index}));
         navigate('/play');
     };
 
     const onReset = () => {
         if (window.confirm('Reset all mission results?')) {
-            dispatch(resetMissionProgress());
+            dispatch(resetMissionProgress(mission.id));
             setSelected(0);
         }
     };
 
     const selectedProgress = missionProgress[selected];
-    const intel = getLevelIntel(selected);
-    const selectedLevel = getMissionLevel(selected);
+    const intel = getLevelIntel(mission.id, selected);
+    const selectedLevel = getMissionLevel(mission.id, selected);
     const lootGuns = [...getEnemyGunTypes(selectedLevel.enemies)]
         .filter(type => !selectedLevel.startGuns.includes(type))
         .map(type => getWeaponByType(type).name);
 
     return (
-        <Wrapper>
+        <Wrapper $theme={mission.theme}>
             <Header>
                 <div>
-                    <Subtitle>MISSION · {MISSION_LEVELS.length} LEVELS</Subtitle>
-                    <Title>{MISSION.title.toUpperCase()}</Title>
+                    <Subtitle>MISSION · {LEVELS.length} LEVELS</Subtitle>
+                    <Title>{mission.title.toUpperCase()}</Title>
                 </div>
                 <BackButton onClick={() => navigate('/')}>MENU</BackButton>
             </Header>
 
             <Subtitle>
-                {completedCount}/{MISSION_LEVELS.length} levels complete · {totalStars}/{MISSION_LEVELS.length * 3} ★
+                {completedCount}/{LEVELS.length} levels complete · {totalStars}/{LEVELS.length * 3} ★
             </Subtitle>
 
-            <Roadmap style={{aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}`}}>
-                <MapPath viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+            <Roadmap $theme={mission.theme} style={{aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}`}}>
+                <MapPath $theme={mission.theme} viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
                     <path d={ROAD} className="road-edge"/>
                     <path d={ROAD} className="road"/>
                     <path d={ROAD} className="road-dash"/>
@@ -114,7 +125,7 @@ export default function MissionPage() {
                             $current={index === nextLevel}
                             $selected={index === selected}
                             onClick={() => setSelected(index)}
-                            title={unlocked ? MISSION_LEVELS[index].name : 'Locked: finish the previous level'}
+                            title={unlocked ? LEVELS[index].name : 'Locked: finish the previous level'}
                         >
                             {unlocked ? index + 1 : '🔒'}
                             {best && <NodeStars>{stars(best.stars)}</NodeStars>}
@@ -126,8 +137,8 @@ export default function MissionPage() {
             <DetailsPanel>
                 <div>
                     <Subtitle>LEVEL {selected + 1}</Subtitle>
-                    <DetailsTitle>{MISSION_LEVELS[selected].name}</DetailsTitle>
-                    <Brief>{MISSION_LEVELS[selected].brief}</Brief>
+                    <DetailsTitle>{LEVELS[selected].name}</DetailsTitle>
+                    <Brief>{LEVELS[selected].brief}</Brief>
                     <Brief>
                         <b>Guns:</b> {selectedLevel.startGuns.map(type => getWeaponByType(type).name).join(', ')}
                         {lootGuns.length > 0 && <> · take from enemies: {lootGuns.join(', ')}</>}
@@ -148,7 +159,7 @@ export default function MissionPage() {
                 </div>
                 <div>
                     <Brief>
-                        Par time {formatTime(MISSION_LEVELS[selected].parTime)}
+                        Par time {formatTime(LEVELS[selected].parTime)}
                         {selectedProgress?.best && <> · Best {formatTime(selectedProgress.best.time)} · {stars(selectedProgress.best.stars)}</>}
                     </Brief>
                     <PlayButton disabled={!isUnlocked(selected)} onClick={() => play(selected)}>
@@ -178,7 +189,7 @@ export default function MissionPage() {
                 </tr>
                 </thead>
                 <tbody>
-                {MISSION_LEVELS.map((level, index) => {
+                {LEVELS.map((level, index) => {
                     const progress = missionProgress[index];
                     const best = progress?.best;
                     const status = isCompleted(index) ? 'Complete' : isUnlocked(index) ? 'Open' : 'Locked';

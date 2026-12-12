@@ -383,6 +383,36 @@ export const HudBottleButton = styled.button`
     `}
 `;
 
+/** Grenades / mines left, with the key that uses them. */
+export const ExplosiveCounter = styled.div`
+    ${panel};
+    ${displayFont};
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 35px;
+    box-sizing: border-box;
+    padding: 2px 8px 2px 6px;
+    color: ${colors.cream};
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+    opacity: ${p => p.$empty ? 0.5 : 1};
+
+    svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    kbd {
+        font-family: inherit;
+        font-size: 13px;
+        padding: 0 4px;
+        border: 1px solid currentColor;
+        border-radius: 3px;
+        opacity: 0.7;
+    }
+`;
+
 /** Seconds left of the x2 damage bottle. */
 export const BoostTimer = styled.div`
     ${panel};

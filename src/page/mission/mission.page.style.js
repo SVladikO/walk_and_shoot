@@ -29,7 +29,7 @@ export const Wrapper = styled.div`
     box-sizing: border-box;
     padding: 32px 48px 60px;
     color: ${colors.cream};
-    background: ${colors.bg};
+    background: ${p => p.$theme === 'snow' ? '#1d3346' : colors.bg};
     ${displayFont};
     display: flex;
     flex-direction: column;
@@ -75,7 +75,9 @@ export const BackButton = styled.button`
 
 export const Roadmap = styled.div`
     position: relative;
-    background: ${colors.sand};
+    background: ${p => p.$theme === 'snow'
+        ? 'radial-gradient(circle at 20% 30%, #ffffff, #dfe9f2 60%, #c9d9e8)'
+        : colors.sand};
     border: 4px solid ${colors.cream};
     border-radius: 12px;
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
@@ -95,12 +97,12 @@ export const MapPath = styled.svg`
     }
 
     .road-edge {
-        stroke: ${colors.brickDark};
+        stroke: ${p => p.$theme === 'snow' ? '#5f7f9c' : colors.brickDark};
         stroke-width: 26px;
     }
 
     .road {
-        stroke: #d79a68;
+        stroke: ${p => p.$theme === 'snow' ? '#a9c2d8' : '#d79a68'};
         stroke-width: 20px;
     }
 

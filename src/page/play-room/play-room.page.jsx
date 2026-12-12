@@ -29,6 +29,7 @@ import {
     HealthBar,
     HealthRow,
     BoostTimer,
+    ExplosiveCounter,
     HudBottleButton,
     LevelBanner,
     ResultStars,
@@ -52,14 +53,16 @@ import {game} from "../../utils/game";
 import {drawPortrait} from "../../utils/sprites";
 import {colors} from "../../utils/theme";
 import {PLAY_MODE} from "../../utils/types";
-import {getMissionLevel, getStars, MISSION, MISSION_LEVELS} from "../../utils/mission.data";
-import {URL} from "../../App";
+import {getMissionLevel, getStars} from "../../utils/mission.data";
+import {missionUrl, URL} from "../../App";
 import {getEnemyGunTypes} from "../../utils/enemy";
 
 /** The level to play, classic or mission, as game.start() expects it. */
 function useCurrentLevel() {
-    const {playMode, selectedLevel, selectedMissionLevel, levels} = useSelector(state => state.app);
-    return playMode === PLAY_MODE.MISSION ? getMissionLevel(selectedMissionLevel) : levels[selectedLevel];
+    const {playMode, selectedLevel, selectedMissionId, selectedMissionLevel, levels} = useSelector(state => state.app);
+    return playMode === PLAY_MODE.MISSION
+        ? getMissionLevel(selectedMissionId, selectedMissionLevel)
+        : levels[selectedLevel];
 }
 
 /**
@@ -71,7 +74,7 @@ function useStartLevel(setResult) {
         game.halt();
         setResult(null);
         if (level.isMission) {
-            dispatch(recordMissionAttempt(level.levelIndex));
+            dispatch(recordMissionAttempt({missionId: level.missionId, levelIndex: level.levelIndex}));
         }
         game.start(level);
     };
@@ -100,13 +103,13 @@ const PlayRoomPage = () => {
     const onLevelComplete = run => {
         const stars = getStars(run, game.level.parTime);
         const finished = {...run, stars};
-        dispatch(recordMissionWin({levelIndex: game.level.levelIndex, result: finished}));
+        dispatch(recordMissionWin({missionId: game.level.missionId, levelIndex: game.level.levelIndex, result: finished}));
         setResult(finished);
     };
 
     const onUserDied = () => {
         if (game.level?.isMission) {
-            dispatch(recordMissionFail(game.level.levelIndex));
+            dispatch(recordMissionFail({missionId: game.level.missionId, levelIndex: game.level.levelIndex}));
         }
     };
 
@@ -142,9 +145,9 @@ const PlayRoomPage = () => {
                 <CanvasBoard id="canvas_game_board"/>
                 {level.isMission && (
                     <LevelBanner key={runId}>
-                        <small>{MISSION.title} · Level {level.levelIndex + 1}</small>
+                        <small>{level.missionTitle} · Level {level.levelIndex + 1}</small>
                         <div>{level.name}</div>
-                        <p>{MISSION_LEVELS[level.levelIndex].brief}</p>
+                        <p>{level.brief}</p>
                     </LevelBanner>
                 )}
             </CanvasBoardWrapper>
@@ -157,8 +160,8 @@ const PlayRoomPage = () => {
                     onRetry={() => play(level)}
                     onNext={() => {
                         const next = level.levelIndex + 1;
-                        dispatch(selectMissionLevel(next));
-                        play(getMissionLevel(next));
+                        dispatch(selectMissionLevel({missionId: level.missionId, levelIndex: next}));
+                        play(getMissionLevel(level.missionId, next));
                     }}
                 />
             )}
@@ -172,7 +175,7 @@ const PlayRoomPage = () => {
 function useUserStats() {
     const [stats, setStats] = useState({
         health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null, targetsLeft: 0,
-        healthBottles: 0, isHealing: false, boostSeconds: 0, ownedGuns: '',
+        healthBottles: 0, isHealing: false, boostSeconds: 0, ownedGuns: '', grenades: 0, mines: 0,
     });
 
     useEffect(() => {
@@ -190,6 +193,8 @@ function useUserStats() {
                     isHealing: !!game.isHealing,
                     boostSeconds: Math.ceil(game.getDamageBoostLeft() / 1000),
                     ownedGuns: [...(game.ownedWeapons || [])].join(','),
+                    grenades: game.grenadeCount || 0,
+                    mines: game.mineCount || 0,
                 };
                 const changed = Object.keys(next).some(key => next[key] !== prev[key]);
                 return changed ? next : prev;
@@ -224,12 +229,30 @@ const BoltIcon = () => (
     </svg>
 );
 
+const GrenadeIcon = () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="9" y="1.5" width="6" height="4" fill="#9a9a8c" stroke={colors.bgDark} strokeWidth="1.2"/>
+        <path d="M15 3.5 q5 0 5 5" fill="none" stroke="#9a9a8c" strokeWidth="1.6"/>
+        <ellipse cx="12" cy="14" rx="7.5" ry="8.5" fill="#4f5d2f" stroke={colors.bgDark} strokeWidth="1.5"/>
+        <path d="M4.5 14 H19.5 M12 5.5 V22.5" stroke={colors.bgDark} strokeOpacity="0.5" strokeWidth="1"/>
+    </svg>
+);
+
+const MineIcon = () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+        <ellipse cx="12" cy="14" rx="10.5" ry="6.5" fill="#5b5f3a" stroke={colors.bgDark} strokeWidth="1.5"/>
+        <ellipse cx="12" cy="12.5" rx="5" ry="3" fill="#7a7f52" stroke={colors.bgDark} strokeWidth="1.2"/>
+        <circle cx="12" cy="12" r="1.6" fill="#ff3b2f"/>
+    </svg>
+);
+
 const Header = ({level}) => {
     const dispatch = useDispatch();
     const {selectedLevel} = useSelector(state => state.app);
     const avatarRef = useRef(null);
     const {
         health, maxHealth, bulletAmount, weaponType, targetsLeft, healthBottles, isHealing, boostSeconds, ownedGuns,
+        grenades, mines,
     } = useUserStats();
     const levelGuns = level.isMission
         ? new Set([...level.startGuns, ...getEnemyGunTypes(level.enemies)])
@@ -249,7 +272,7 @@ const Header = ({level}) => {
                 <Avatar ref={avatarRef}/>
                 <StatusPanel>
                     <div>
-                        {level.isMission ? `MISSION ${level.levelIndex + 1}/${MISSION_LEVELS.length}` : `LEVEL ${selectedLevel + 1}`}
+                        {level.isMission ? `MISSION ${level.levelIndex + 1}/${level.levelCount}` : `LEVEL ${selectedLevel + 1}`}
                         {level.isMission && <small> · GANGSTERS LEFT {targetsLeft}</small>}
                     </div>
                     <HealthRow>
@@ -273,6 +296,16 @@ const Header = ({level}) => {
                     <BottleIcon/>
                     <span>×{healthBottles}</span>
                 </HudBottleButton>
+                <ExplosiveCounter $empty={!grenades} title="Grenades: press G to throw one at the mouse">
+                    <GrenadeIcon/>
+                    <span>×{grenades}</span>
+                    <kbd>G</kbd>
+                </ExplosiveCounter>
+                <ExplosiveCounter $empty={!mines} title="Mines: press F to put one under you. It goes off when an enemy steps on it">
+                    <MineIcon/>
+                    <span>×{mines}</span>
+                    <kbd>F</kbd>
+                </ExplosiveCounter>
                 {boostSeconds > 0 && (
                     <BoostTimer title="Damage x2">
                         <BoltIcon/>
@@ -379,7 +412,7 @@ const TryAgainPopup = ({level, onRetry}) => {
                 <ButtonRow>
                     <GameButton onClick={() => {
                         dispatch(setIsUserDead(false))
-                        navigate(level.isMission ? URL.MISSION : URL.MENU)
+                        navigate(level.isMission ? missionUrl(level.missionId) : URL.MENU)
                     }}>{level.isMission ? 'ROADMAP' : 'MENU'}</GameButton>
                     <GameButton $primary onClick={onRetry}>TRY AGAIN</GameButton>
                 </ButtonRow>
@@ -392,7 +425,7 @@ const formatTime = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(s
 
 const LevelCompletePopup = ({level, result, onRetry, onNext}) => {
     const navigate = useNavigate();
-    const hasNext = level.levelIndex + 1 < MISSION_LEVELS.length;
+    const hasNext = level.levelIndex + 1 < level.levelCount;
 
     return (
         <Overlay>
@@ -411,7 +444,7 @@ const LevelCompletePopup = ({level, result, onRetry, onNext}) => {
                     </tbody>
                 </ResultTable>
                 <ButtonRow>
-                    <GameButton onClick={() => navigate(URL.MISSION)}>ROADMAP</GameButton>
+                    <GameButton onClick={() => navigate(missionUrl(level.missionId))}>ROADMAP</GameButton>
                     <GameButton onClick={onRetry}>RETRY</GameButton>
                     {hasNext && <GameButton $primary onClick={onNext}>NEXT</GameButton>}
                 </ButtonRow>

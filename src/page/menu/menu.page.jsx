@@ -18,6 +18,7 @@ import {
     LevelTitle,
     LevelWrapper,
     MissionBanner,
+    MissionBanners,
     PlayButton,
     SectionHeader,
     SubWrapper,
@@ -27,6 +28,8 @@ import {
 import {setLevelForEditIndex, setSelectedLevel} from "../../features/app.slice";
 
 import {getScreen} from "../../utils/screen";
+import {MISSIONS} from "../../utils/mission.data";
+import {missionUrl} from "../../App";
 
 const PREVIEW_WIDTH = 400;
 const PREVIEW_HEIGHT = 200;
@@ -132,11 +135,19 @@ export default function MenuPage() {
         <Wrapper>
             <Content>
                 <GameTitle className="game_title">WALK AND SHOOT</GameTitle>
-                <MissionBanner onClick={() => navigate('/mission')}>
-                    <small>MISSION · 10 LEVELS</small>
-                    <span>STOP THE GANGSTERS</span>
-                    <em>Tigers, bears, elephants and armed gangs. Sneak, shoot, survive.</em>
-                </MissionBanner>
+                <MissionBanners>
+                    {MISSIONS.map(mission => (
+                        <MissionBanner
+                            key={mission.id}
+                            $theme={mission.theme}
+                            onClick={() => navigate(missionUrl(mission.id))}
+                        >
+                            <small>MISSION · {mission.levels.length} LEVELS</small>
+                            <span>{mission.title.toUpperCase()}</span>
+                            <em>{mission.tagline}</em>
+                        </MissionBanner>
+                    ))}
+                </MissionBanners>
 
                 <SectionHeader><h2>CHOOSE LEVEL</h2></SectionHeader>
 

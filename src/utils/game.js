@@ -20,6 +20,18 @@ import {
     HEAL_SPEED,
     isInReach,
 } from "./pickups";
+import {
+    createGrenade,
+    createMine,
+    drawGrenade,
+    drawMine,
+    GRENADE,
+    isMineTriggered,
+    MINE,
+    START_GRENADES,
+    START_MINES,
+    updateGrenade,
+} from "./explosives";
 
 const distanceFromBorder = 70;
 
@@ -135,6 +147,8 @@ class Game {
         this.camX = 0;
         this.camY = 0;
         this.footprints.clear();
+        this.theme = level.theme || 'desert';
+        this.footprints.color = this.theme === 'snow' ? '#3f5a78' : '#5a2e12';
         this.bodies = [];               // dead units other enemies can find
         this.stats = {shots: 0, hits: 0, kills: 0, animals: 0, bottles: 0};
         this.elapsed = 0;               // ms of real play, pauses excluded
@@ -159,6 +173,11 @@ class Game {
         this.isHealing = false;
         this.explosions = [];
         this.soundWaves = [];
+        // Explosives: level may set its own supply.
+        this.grenadeCount = level.startGrenades ?? START_GRENADES;
+        this.mineCount = level.startMines ?? START_MINES;
+        this.grenades = [];
+        this.mines = [];
         this.enemies = level.isMission
             ? createMissionEnemies(level.enemies)
             : this.screenMainCanvas.getEnemies(level.enemies);
@@ -200,6 +219,7 @@ class Game {
             border: distanceFromBorder,
             blocks: this.rectanglesForActiveBoard,
             seed: this.arenaSeed,
+            theme: this.theme,
         });
     }
 
@@ -342,6 +362,40 @@ class Game {
         this.isHealing = true;
     }
 
+    /** Throw a grenade to the mouse (key G). */
+    throwGrenade() {
+        const user = this.user;
+        if (!this.inPlay || !user || user.isDead() || this.grenadeCount <= 0) {
+            return;
+        }
+        this.grenadeCount -= 1;
+        this.grenades.push(createGrenade(user.x, user.y, this.mousePositionX, this.mousePositionY, performance.now()));
+    }
+
+    /** Put a mine under the player (key F). */
+    placeMine() {
+        const user = this.user;
+        if (!this.inPlay || !user || user.isDead() || this.mineCount <= 0) {
+            return;
+        }
+        this.mineCount -= 1;
+        this.mines.push(createMine(user.x, user.y, performance.now()));
+    }
+
+    /** Grenades fly and blow up, mines wait for an enemy. */
+    updateExplosives(now) {
+        this.grenades = this.grenades.filter(grenade => {
+            if (!updateGrenade(grenade, now)) return true;
+            this.explode(grenade.x, grenade.y, GRENADE, 1, UNIT_TYPE.USER);
+            return false;
+        });
+        this.mines = this.mines.filter(mine => {
+            if (!isMineTriggered(mine, this.enemies, now)) return true;
+            this.explode(mine.x, mine.y, MINE, 1, UNIT_TYPE.USER);
+            return false;
+        });
+    }
+
     /** All damage to the player goes here: it also breaks a running health bottle. */
     hurtUser(amount) {
         this.user.health -= amount;
@@ -361,9 +415,16 @@ class Game {
      * Rocket explosion: hurts every enemy in the radius (half damage at the edge),
      * leaves a scorch mark and is heard by enemies around.
      */
-    explode(x, y, {radius, damage, soundDistance = 800}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
+    explode(x, y, {radius, damage, soundDistance = 800, selfDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
         this.explosions.push({x, y, radius, startedAt: performance.now()});
         drawScorch(this.static_ctx, x, y, radius);
+        // Own grenades and mines hurt the player too (selfDamage share).
+        if (ownerType === UNIT_TYPE.USER && selfDamage > 0 && !this.user.isDead()) {
+            const distance = Math.hypot(this.user.x - x, this.user.y - y);
+            if (distance <= radius) {
+                this.hurtUser(damage * selfDamage * (1 - 0.5 * distance / radius));
+            }
+        }
         // Enemy rockets hurt the player, player rockets hurt enemies.
         if (ownerType === UNIT_TYPE.UNIT) {
             const distance = Math.hypot(this.user.x - x, this.user.y - y);
@@ -410,6 +471,7 @@ class Game {
 
         this.flyBullets.forEach(bullet => bullet.move());
         this.flyBullets = this.flyBullets.filter(bullet => !bullet.isDead);
+        this.updateExplosives(now);
 
         this.enemies.forEach(enemy => {
             if (enemy.ai) {
@@ -435,6 +497,7 @@ class Game {
         this.footprints.track(this.user, now);
         this.footprints.draw(this.ctx, now);
         drawBottles(this.ctx, this.bottles, this.user, now);
+        this.mines.forEach(mine => drawMine(this.ctx, mine, now));
         this.droppedGuns.forEach(gun =>
             drawDroppedGun(this.ctx, gun.weapon, gun.x, gun.y, gun.angle, isInReach(gun, this.user), now));
 
@@ -458,6 +521,7 @@ class Game {
         this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
         this.flyBullets.forEach(bullet => bullet.render());
+        this.grenades.forEach(grenade => drawGrenade(this.ctx, grenade, now));
 
         this.soundWaves = this.soundWaves.filter(wave => now - wave.startedAt < 700);
         this.soundWaves.forEach(wave => drawSoundWave(this.ctx, wave.x, wave.y, wave.radius, (now - wave.startedAt) / 700));
@@ -507,6 +571,12 @@ class Game {
             self.user.enableMove(e.key)   // user movement
             if (e.key === ' ') {
                 self.user.reloadGun();        // reload weapon
+            }
+            const key = e.key.toLowerCase();
+            if (key === 'g') {
+                self.throwGrenade();
+            } else if (key === 'f') {
+                self.placeMine();
             }
             const weapon = e.key === '0' ? WEAPONS[9] : WEAPONS[Number(e.key) - 1];
             if (weapon) {

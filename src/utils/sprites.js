@@ -1050,8 +1050,19 @@ function drawDecorations(ctx, width, height, border, rnd) {
 }
 
 // Both faces are the same orange: the side is just 10% darker than the top.
-const BLOCK_TOP = [237, 134, 61];
-const BLOCK_SIDE_SHADE = 0.9;
+const BLOCK_STYLES = {
+    // orange adobe blocks
+    desert: {
+        top: [237, 134, 61], sideShade: 0.9, outline: '#3b1e10',
+        shadow: 'rgba(100, 50, 18, 0.45)', light: 'rgba(255, 215, 165, 0.45)', crack: 'rgba(80, 35, 15, 0.6)',
+    },
+    // icy grey-blue rock with snow on top
+    snow: {
+        top: [150, 178, 204], sideShade: 0.78, outline: '#22364a',
+        shadow: 'rgba(40, 70, 110, 0.35)', light: 'rgba(235, 248, 255, 0.6)', crack: 'rgba(30, 60, 95, 0.55)',
+        snowCap: true,
+    },
+};
 const rgb = ([r, g, b], k = 1) => `rgb(${Math.round(r * k)}, ${Math.round(g * k)}, ${Math.round(b * k)})`;
 
 /**
@@ -1059,8 +1070,11 @@ const rgb = ([r, g, b], k = 1) => `rgb(${Math.round(r * k)}, ${Math.round(g * k)
  *  - every cell has a top face; the darker side face shows only where no block sits below,
  *  - one halftone shadow is cast down-right from the whole wall silhouette.
  */
-function drawBlocks(ctx, blocks) {
+function drawBlocks(ctx, blocks, theme = 'desert') {
     if (!blocks.length) return;
+    const look = BLOCK_STYLES[theme] || BLOCK_STYLES.desert;
+    const BLOCK_TOP = look.top;
+    const BLOCK_SIDE_SHADE = look.sideShade;
     const cellH = blocks[0][3];
     const depth = Math.max(6, Math.min(22, cellH * 0.3));   // height of the side face
     const shadow = cellH * 0.4;                               // how far the shadow is cast
@@ -1080,7 +1094,7 @@ function drawBlocks(ctx, blocks) {
         blocks.forEach(([x, y, w, h]) => m.fillRect(x + t, y + t, w, h));
     }
     m.globalCompositeOperation = 'source-in';
-    m.fillStyle = 'rgba(100, 50, 18, 0.45)';
+    m.fillStyle = look.shadow;
     m.fillRect(0, 0, width, height);
     m.globalCompositeOperation = 'source-atop';
     m.fillStyle = getDots(m);
@@ -1088,7 +1102,7 @@ function drawBlocks(ctx, blocks) {
     ctx.drawImage(mask, 0, 0);
 
     // 2. Cells. Side faces first, then top faces, then outlines (so inner seams stay crisp).
-    const outline = '#3b1e10';
+    const outline = look.outline;
     blocks.forEach(([x, y, w, h], i) => {
         const showSide = !hasBelow([x, y, w, h]);
         const topH = showSide ? h - depth : h;
@@ -1115,7 +1129,7 @@ function drawBlocks(ctx, blocks) {
         ctx.stroke();
 
         // soft light on the upper-left inner edge
-        ctx.strokeStyle = 'rgba(255, 215, 165, 0.45)';
+        ctx.strokeStyle = look.light;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(x + 4, y + topH - 6);
@@ -1125,7 +1139,7 @@ function drawBlocks(ctx, blocks) {
 
         // hairline cracks for the hand-drawn feel
         const cracks = rnd() > 0.45 ? 1 + Math.floor(rnd() * 2) : 0;
-        ctx.strokeStyle = 'rgba(80, 35, 15, 0.6)';
+        ctx.strokeStyle = look.crack;
         ctx.lineWidth = 1.2;
         for (let c = 0; c < cracks; c++) {
             const cx = x + w * (0.15 + rnd() * 0.6);
@@ -1136,31 +1150,182 @@ function drawBlocks(ctx, blocks) {
             ctx.lineTo(cx + 9 + rnd() * 8, cy + 3 - rnd() * 3);
             ctx.stroke();
         }
+
+        if (look.snowCap) {
+            drawSnowCap(ctx, x, y, w, topH, rnd);
+        }
     });
+}
+
+/** Soft snow lying on top of a block, with a wavy lower edge. */
+function drawSnowCap(ctx, x, y, w, topH, rnd) {
+    const depth = topH * (0.4 + rnd() * 0.2);
+    const bumps = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + 3, y + 6);
+    ctx.quadraticCurveTo(x + 3, y + 2, x + 8, y + 2);
+    ctx.lineTo(x + w - 8, y + 2);
+    ctx.quadraticCurveTo(x + w - 3, y + 2, x + w - 3, y + 6);
+    for (let i = bumps; i >= 0; i--) {
+        const px = x + 3 + (w - 6) * i / bumps;
+        const py = y + depth + (i % 2 ? 5 : -3) * (0.6 + rnd() * 0.6);
+        ctx.quadraticCurveTo(px + (w - 6) / bumps / 2, py + 6, px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#f7fbff';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(34, 54, 74, 0.45)';
+    ctx.stroke();
+    // blue shade along the lower edge of the snow
+    ctx.fillStyle = 'rgba(160, 195, 225, 0.35)';
+    ctx.fillRect(x + 6, y + depth - 4, w - 12, 3);
+}
+
+// ---------------------------------------------------------------- snow ground
+
+function drawSnowGround(ctx, width, height, rnd) {
+    ctx.fillStyle = '#e9f0f6';
+    ctx.fillRect(0, 0, width, height);
+
+    // soft blue shadows and bright patches of fresh snow
+    const patches = Math.max(14, Math.round(width * height / 120000));
+    for (let i = 0; i < patches; i++) {
+        const x = rnd() * width, y = rnd() * height, r = 120 + rnd() * 260;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rnd() > 0.5 ? 'rgba(255, 255, 255, 0.7)' : 'rgba(170, 195, 222, 0.3)');
+        g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // wind ripples in the snow
+    ctx.lineCap = 'round';
+    const streaks = Math.round((width * height) / 3200);
+    for (let i = 0; i < streaks; i++) {
+        const x = rnd() * width, y = rnd() * height;
+        const len = 16 + rnd() * 50;
+        const a = 0.25 + (rnd() - 0.5) * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2 - 4, x + Math.cos(a) * len, y + Math.sin(a) * len);
+        ctx.lineWidth = 1 + rnd() * 1.5;
+        ctx.strokeStyle = rnd() > 0.4 ? 'rgba(150, 180, 210, 0.35)' : 'rgba(255, 255, 255, 0.9)';
+        ctx.stroke();
+    }
+
+    // sparkles and a few dark stones poking through
+    for (let i = 0; i < streaks / 4; i++) {
+        ctx.beginPath();
+        ctx.arc(rnd() * width, rnd() * height, 0.8 + rnd() * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = rnd() > 0.15 ? 'rgba(255, 255, 255, 0.95)' : 'rgba(80, 95, 110, 0.5)';
+        ctx.fill();
+    }
+}
+
+/** Top-down pine tree: star-shaped layers of needles with snow. */
+function drawPine(ctx, x, y, r, rnd) {
+    ctx.beginPath();
+    ctx.ellipse(x + r * 0.3, y + r * 0.35, r, r * 0.7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(40, 70, 110, 0.25)';
+    ctx.fill();
+    [[1, '#2f5a43'], [0.72, '#3b6d50'], [0.45, '#4d8462']].forEach(([k, color]) => {
+        const spikes = 9;
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+            const a = (i / (spikes * 2)) * Math.PI * 2 + rnd() * 0.1;
+            const rr = (i % 2 ? r * 0.6 : r) * k;
+            ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        }
+        ctx.closePath();
+        fillStroke(ctx, color, 1.2, '#1d3328');
+    });
+    // snow on the branches
+    for (let i = 0; i < 5; i++) {
+        const a = rnd() * Math.PI * 2, d = rnd() * r * 0.7;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 2 + rnd() * 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(248, 252, 255, 0.95)';
+        ctx.fill();
+    }
+}
+
+function drawSnowRock(ctx, x, y, r, rnd) {
+    ctx.beginPath();
+    ctx.ellipse(x + 3, y + 3, r, r * 0.7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(40, 70, 110, 0.25)';
+    ctx.fill();
+    ctx.beginPath();
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const rr = r * (0.75 + rnd() * 0.3);
+        ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.75);
+    }
+    ctx.closePath();
+    fillStroke(ctx, '#7d8d9c', 1.5, '#22364a');
+    ctx.beginPath();
+    ctx.ellipse(x - r * 0.15, y - r * 0.25, r * 0.6, r * 0.35, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#f7fbff';
+    ctx.fill();
+}
+
+function drawDrift(ctx, x, y, rnd) {
+    const w = 20 + rnd() * 30;
+    ctx.beginPath();
+    ctx.ellipse(x, y, w, w * 0.35, -0.2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x + 2, y + w * 0.2, w * 0.9, w * 0.15, -0.2, 0, Math.PI);
+    ctx.strokeStyle = 'rgba(140, 170, 205, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+}
+
+function drawSnowDecorations(ctx, width, height, border, rnd) {
+    const count = Math.round((width + height) / 70);
+    for (let i = 0; i < count; i++) {
+        const side = Math.floor(rnd() * 4);
+        const along = rnd();
+        const depth = 14 + rnd() * (border - 28);
+        const [x, y] = [
+            [along * width, depth],
+            [along * width, height - depth],
+            [depth, along * height],
+            [width - depth, along * height],
+        ][side];
+        const kind = rnd();
+        if (kind < 0.45) drawPine(ctx, x, y, 16 + rnd() * 10, rnd);
+        else if (kind < 0.75) drawSnowRock(ctx, x, y, 6 + rnd() * 9, rnd);
+        else drawDrift(ctx, x, y, rnd);
+    }
 }
 
 /**
  * Render the whole static layer: sand, decorations in the border band, play area frame and blocks.
  */
-export function drawArena(ctx, {width, height, border, blocks, seed = 7}) {
+export function drawArena(ctx, {width, height, border, blocks, seed = 7, theme = 'desert'}) {
     const rnd = seeded(seed * 7919 + 13);
-    drawSand(ctx, width, height, rnd);
+    const isSnow = theme === 'snow';
+    isSnow ? drawSnowGround(ctx, width, height, rnd) : drawSand(ctx, width, height, rnd);
 
     // Darken the border band so the walkable area reads clearly.
+    const band = isSnow ? '60, 100, 140' : '120, 55, 20';
     ctx.save();
-    ctx.fillStyle = 'rgba(120, 55, 20, 0.12)';
+    ctx.fillStyle = `rgba(${band}, 0.12)`;
     ctx.beginPath();
     ctx.rect(0, 0, width, height);
     ctx.rect(border, border, width - border * 2, height - border * 2);
     ctx.fill('evenodd');
     ctx.setLineDash([10, 8]);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(120, 55, 20, 0.35)';
+    ctx.strokeStyle = `rgba(${band}, 0.35)`;
     ctx.strokeRect(border, border, width - border * 2, height - border * 2);
     ctx.restore();
 
-    drawDecorations(ctx, width, height, border, rnd);
-    drawBlocks(ctx, blocks);
+    isSnow ? drawSnowDecorations(ctx, width, height, border, rnd) : drawDecorations(ctx, width, height, border, rnd);
+    drawBlocks(ctx, blocks, theme);
 }
 
 /** Front-facing portrait of the player for the HUD. */

@@ -10,8 +10,10 @@ export const URL = {
     PLAY_ROOM: '/play',
     MENU: '/',
     EDIT_LEVEL: '/edit',
-    MISSION: '/mission',
+    MISSION: '/mission/:missionId',
 }
+
+export const missionUrl = missionId => `/mission/${missionId}`;
 
 function App() {
     return (

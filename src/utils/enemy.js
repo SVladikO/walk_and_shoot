@@ -139,6 +139,17 @@ export const ENEMY_KINDS = {
     },
 };
 
+// Animals of the north: copies of the desert animals with their own look (sprite + palette).
+ENEMY_KINDS[ENEMY_KIND.SNOW_LEOPARD] = {
+    ...ENEMY_KINDS[ENEMY_KIND.TIGER], label: 'Snow leopard', sprite: ENEMY_KIND.TIGER, palette: 'snow',
+};
+ENEMY_KINDS[ENEMY_KIND.POLAR_BEAR] = {
+    ...ENEMY_KINDS[ENEMY_KIND.BEAR], label: 'Polar bear', sprite: ENEMY_KIND.BEAR, palette: 'snow', health: 28,
+};
+ENEMY_KINDS[ENEMY_KIND.MAMMOTH] = {
+    ...ENEMY_KINDS[ENEMY_KIND.ELEPHANT], label: 'Mammoth', sprite: ENEMY_KIND.ELEPHANT, palette: 'snow', health: 55,
+};
+
 /** Smallest signed difference between two angles, in -PI..PI. */
 function angleDiff(from, to) {
     let diff = (to - from) % (Math.PI * 2);
@@ -160,6 +171,8 @@ export class Enemy extends Unit {
 
         this.ai = true;
         this.kind = options.kind;
+        this.sprite = config.sprite || options.kind;   // which animal body to draw
+        this.palette = config.palette || 'default';
         this.config = config;
         this.isAnimal = config.isAnimal;
         this.isTarget = config.isTarget;
@@ -541,7 +554,7 @@ export class Enemy extends Unit {
         if (this.isDead()) {
             return;
         }
-        const offsetY = this.kind === ENEMY_KIND.ELEPHANT ? 14 : 0;
+        const offsetY = this.sprite === ENEMY_KIND.ELEPHANT ? 14 : 0;
         drawUnitBars(ctx, this, {showAmmoText: false, showAmmoBar: !this.isAnimal, offsetY});
         const mark = {[ENEMY_STATE.ALERT]: '!', [ENEMY_STATE.SUSPICIOUS]: '?'}[this.state];
         if (mark) {

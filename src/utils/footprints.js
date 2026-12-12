@@ -24,6 +24,7 @@ const STRIDE = {
 export class Footprints {
     constructor() {
         this.prints = [];
+        this.color = '#5a2e12';   // brown on sand; game sets blue-grey on snow
     }
 
     clear() {
@@ -66,17 +67,17 @@ export class Footprints {
         this.prints.forEach(print => {
             const timeLeft = FOOTPRINT_LIFETIME - (now - print.createdAt);
             const alpha = Math.min(1, timeLeft / FADE_TIME);
-            drawPrint(ctx, print, alpha);
+            drawPrint(ctx, print, alpha, this.color);
         });
     }
 }
 
-function drawPrint(ctx, {x, y, angle, type, side}, alpha) {
+function drawPrint(ctx, {x, y, angle, type, side}, alpha, color) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
     ctx.globalAlpha = alpha * 0.45;
-    ctx.fillStyle = '#5a2e12';
+    ctx.fillStyle = color;
 
     const blob = (bx, by, rx, ry) => {
         ctx.beginPath();

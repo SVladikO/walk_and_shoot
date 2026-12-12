@@ -44,6 +44,10 @@ export const ENEMY_KIND = {
     TIGER: 'TIGER',
     BEAR: 'BEAR',
     ELEPHANT: 'ELEPHANT',
+    // Snow mission animals: the same bodies and behaviour, another look.
+    SNOW_LEOPARD: 'SNOW_LEOPARD',
+    POLAR_BEAR: 'POLAR_BEAR',
+    MAMMOTH: 'MAMMOTH',
 }
 
 export const PLAY_MODE = {

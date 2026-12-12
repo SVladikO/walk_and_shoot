@@ -239,7 +239,9 @@ export const MissionBanner = styled.button`
     text-align: left;
     cursor: pointer;
     color: ${colors.cream};
-    background: linear-gradient(100deg, ${colors.redDark}, ${colors.red} 60%, ${colors.brick});
+    background: ${p => p.$theme === 'snow'
+        ? 'linear-gradient(100deg, #1f4e79, #3b82c4 60%, #9cc9ea)'
+        : `linear-gradient(100deg, ${colors.redDark}, ${colors.red} 60%, ${colors.brick})`};
     border: 4px solid ${colors.cream};
     border-radius: 12px;
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
@@ -268,4 +270,10 @@ export const MissionBanner = styled.button`
         font-size: 16px;
         letter-spacing: 0;
     }
+`;
+
+export const MissionBanners = styled.div`
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 20px;
 `;

@@ -1,8 +1,11 @@
 import {ENEMY_KIND} from './types';
 import {WEAPONS} from './gun';
+import {SNOW_LEVELS} from './mission-snow.data';
 
 /**
- * Mission "Stop the Gangsters": 10 hand-made levels with a fixed layout.
+ * Missions: each has 10 levels with a fixed layout and its own look (theme).
+ * This file has the desert mission "Stop the Gangsters", the registry (MISSIONS)
+ * and the map parser. The snow mission levels are in mission-snow.data.js.
  *
  * The screen shows 16 x 8 cells. A level map is `scale` times bigger (1.5 - 3),
  * e.g. 24 x 12 or 48 x 24 cells, and the camera follows the player.
@@ -32,13 +35,7 @@ const {
     TIGER, BEAR, ELEPHANT,
 } = ENEMY_KIND;
 
-export const MISSION = {
-    id: 'stop-the-gangsters',
-    title: 'Stop the Gangsters',
-    userHealth: 30,
-};
-
-export const MISSION_LEVELS = [
+const DESERT_LEVELS = [
     {
         name: 'Dusty Outskirts',
         brief: 'Lookouts guard the road to the camp. They look the other way: sneak up behind them.',
@@ -355,13 +352,42 @@ export const MISSION_LEVELS = [
     },
 ];
 
+export const THEME = {
+    DESERT: 'desert',
+    SNOW: 'snow',
+};
+
+export const MISSIONS = [
+    {
+        id: 'stop-the-gangsters',
+        title: 'Stop the Gangsters',
+        tagline: 'Tigers, bears, elephants and armed gangs. Sneak, shoot, survive.',
+        theme: THEME.DESERT,
+        userHealth: 30,
+        levels: DESERT_LEVELS,
+    },
+    {
+        id: 'frozen-north',
+        title: 'Frozen North',
+        tagline: 'Snow leopards, polar bears and mammoths. The gang hides in the cold.',
+        theme: THEME.SNOW,
+        userHealth: 30,
+        levels: SNOW_LEVELS,
+    },
+];
+
+export const DEFAULT_MISSION_ID = MISSIONS[0].id;
+
+export const getMission = missionId => MISSIONS.find(mission => mission.id === missionId) || MISSIONS[0];
+
 const FACING = {E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2};
 
 /**
  * Turn a level map into the shape game.start() understands.
  */
-export function getMissionLevel(levelIndex) {
-    const level = MISSION_LEVELS[levelIndex];
+export function getMissionLevel(missionId, levelIndex) {
+    const mission = getMission(missionId);
+    const level = mission.levels[levelIndex];
     const blockIds = [];
     const healthIds = [];
     const damageIds = [];
@@ -391,10 +417,15 @@ export function getMissionLevel(levelIndex) {
 
     return {
         isMission: true,
+        missionId: mission.id,
+        missionTitle: mission.title,
+        theme: mission.theme,
+        levelCount: mission.levels.length,
         levelIndex,
         name: level.name,
+        brief: level.brief,
         parTime: level.parTime,
-        userHealth: MISSION.userHealth,
+        userHealth: mission.userHealth,
         // guns of the earlier levels (level 1: the pistol)
         startGuns: WEAPONS.slice(0, Math.max(1, levelIndex)).map(weapon => weapon.type),
         cols,
@@ -408,9 +439,9 @@ export function getMissionLevel(levelIndex) {
 }
 
 /** "Intel" for the roadmap: how many enemies of each kind wait on the level. */
-export function getLevelIntel(levelIndex) {
+export function getLevelIntel(missionId, levelIndex) {
     const counts = {};
-    getMissionLevel(levelIndex).enemies.forEach(({kind}) => {
+    getMissionLevel(missionId, levelIndex).enemies.forEach(({kind}) => {
         counts[kind] = (counts[kind] || 0) + 1;
     });
     return counts;

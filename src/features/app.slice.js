@@ -3,6 +3,7 @@ import {game} from "../utils/game";
 import {LOCAL_STORAGE_KEY, LocalStorage} from "../utils/localStorage";
 import {levels} from "../utils/levels.data";
 import {PLAY_MODE} from "../utils/types";
+import {DEFAULT_MISSION_ID} from "../utils/mission.data";
 
 const defaultState = {
     selectedLevel: 1,
@@ -19,8 +20,10 @@ const defaultState = {
     isAutoShoot: false,
     levels,
     playMode: PLAY_MODE.CLASSIC,
+    selectedMissionId: DEFAULT_MISSION_ID,
     selectedMissionLevel: 0,
-    // Results per mission level: {attempts, wins, best: {...result, stars}, last: {...result, stars, won}}
+    // Results per mission and level:
+    // {[missionId]: {[levelIndex]: {attempts, wins, best: {...result, stars}, last: {...result, stars, won}}}}
     missionProgress: {},
 }
 
@@ -28,6 +31,11 @@ const defaultState = {
 const saved = LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app || {};
 const {isUserSoundEnabled, isEnemySoundEnabled, ...savedState} = saved;
 const state = {...defaultState, ...savedState};
+// Results saved before there were several missions belong to the first mission.
+const progressKeys = Object.keys(state.missionProgress || {});
+if (progressKeys.length && progressKeys.every(key => /^\d+$/.test(key))) {
+    state.missionProgress = {[DEFAULT_MISSION_ID]: state.missionProgress};
+}
 // Old on/off sound switches become a volume: sound was on -> normal volume.
 if (saved.shootVolume === undefined && (isUserSoundEnabled || isEnemySoundEnabled)) {
     state.shootVolume = 5;
@@ -44,32 +52,35 @@ const appSlice = createSlice({
             state.selectedLevel = payload;
             state.playMode = PLAY_MODE.CLASSIC;
         }),
-        selectMissionLevel: (state, {payload}) => {
-            state.selectedMissionLevel = payload;
+        selectMissionLevel: (state, {payload: {missionId, levelIndex}}) => {
+            state.selectedMissionId = missionId;
+            state.selectedMissionLevel = levelIndex;
             state.playMode = PLAY_MODE.MISSION;
         },
-        recordMissionAttempt: (state, {payload: levelIndex}) => {
-            const progress = state.missionProgress[levelIndex] || {attempts: 0, wins: 0, best: null, last: null};
+        recordMissionAttempt: (state, {payload: {missionId, levelIndex}}) => {
+            const levels = (state.missionProgress[missionId] ??= {});
+            const progress = levels[levelIndex] || {attempts: 0, wins: 0, best: null, last: null};
             progress.attempts += 1;
-            state.missionProgress[levelIndex] = progress;
+            levels[levelIndex] = progress;
         },
-        recordMissionFail: (state, {payload: levelIndex}) => {
-            const progress = state.missionProgress[levelIndex];
+        recordMissionFail: (state, {payload: {missionId, levelIndex}}) => {
+            const progress = state.missionProgress[missionId]?.[levelIndex];
             if (progress) {
                 progress.last = {won: false};
             }
         },
-        recordMissionWin: (state, {payload: {levelIndex, result}}) => {
-            const progress = state.missionProgress[levelIndex] || {attempts: 1, wins: 0, best: null, last: null};
+        recordMissionWin: (state, {payload: {missionId, levelIndex, result}}) => {
+            const levels = (state.missionProgress[missionId] ??= {});
+            const progress = levels[levelIndex] || {attempts: 1, wins: 0, best: null, last: null};
             progress.wins += 1;
             progress.last = {...result, won: true};
             if (isBetter(result, progress.best)) {
                 progress.best = result;
             }
-            state.missionProgress[levelIndex] = progress;
+            levels[levelIndex] = progress;
         },
-        resetMissionProgress: state => {
-            state.missionProgress = {};
+        resetMissionProgress: (state, {payload: missionId}) => {
+            state.missionProgress[missionId] = {};
         },
         setShootVolume: (state, {payload}) => {
             const volume = Math.max(0, Math.min(10, Math.round(payload)));

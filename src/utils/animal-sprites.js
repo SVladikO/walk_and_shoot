@@ -47,8 +47,23 @@ function eyes(ctx, x, spread, dead) {
     });
 }
 
-function drawTiger(ctx, phase, dead) {
-    const orange = '#e8892f';
+const PALETTES = {
+    [ENEMY_KIND.TIGER]: {
+        default: {body: '#e8892f', marks: '#3a1d0c', muzzle: '#f6e9cf'},
+        snow: {body: '#dcd8cf', marks: '#5b5650', muzzle: '#f7f5f0'},        // snow leopard
+    },
+    [ENEMY_KIND.BEAR]: {
+        default: {fur: '#6b4528', snout: '#a77a52', shine: 'rgba(255, 220, 170, 0.18)'},
+        snow: {fur: '#f1eee6', snout: '#d6cfbf', shine: 'rgba(255, 255, 255, 0.5)'},  // polar bear
+    },
+    [ENEMY_KIND.ELEPHANT]: {
+        default: {skin: '#8f8a86', ears: '#a29c97', tusk: '#f6e9cf'},
+        snow: {skin: '#6b4a2f', ears: '#7d583a', tusk: '#f3ead8', hair: '#4a3120', bigTusks: true},  // mammoth
+    },
+};
+
+function drawTiger(ctx, phase, dead, c) {
+    const orange = c.body;
     // tail
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -65,7 +80,7 @@ function drawTiger(ctx, phase, dead) {
     ellipse(ctx, 0, 0, 30, 13, orange);
     // stripes
     ctx.lineWidth = 3;
-    ctx.strokeStyle = '#3a1d0c';
+    ctx.strokeStyle = c.marks;
     [-18, -9, 0, 9].forEach(x => {
         ctx.beginPath();
         ctx.moveTo(x - 2, -11);
@@ -76,23 +91,23 @@ function drawTiger(ctx, phase, dead) {
     ellipse(ctx, 28, -8, 4, 4, orange);
     ellipse(ctx, 28, 8, 4, 4, orange);
     ellipse(ctx, 30, 0, 11, 10, orange);
-    ellipse(ctx, 39, 0, 4.5, 5, '#f6e9cf');
+    ellipse(ctx, 39, 0, 4.5, 5, c.muzzle);
     eyes(ctx, 33, 4, dead);
 }
 
-function drawBear(ctx, phase, dead) {
-    const fur = '#6b4528';
+function drawBear(ctx, phase, dead, c) {
+    const fur = c.fur;
     legs(ctx, 16, -16, 16, 7, 6, fur, phase);
     ellipse(ctx, -2, 0, 30, 20, fur);
     // back highlight
     ctx.beginPath();
     ctx.ellipse(-6, -4, 16, 9, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 220, 170, 0.18)';
+    ctx.fillStyle = c.shine;
     ctx.fill();
     ellipse(ctx, 26, -10, 5, 5, fur);
     ellipse(ctx, 26, 10, 5, 5, fur);
     ellipse(ctx, 30, 0, 13, 12, fur);
-    ellipse(ctx, 41, 0, 6, 6, '#a77a52');
+    ellipse(ctx, 41, 0, 6, 6, c.snout);
     ctx.beginPath();
     ctx.arc(45, 0, 2.2, 0, Math.PI * 2);
     ctx.fillStyle = OUTLINE;
@@ -100,8 +115,8 @@ function drawBear(ctx, phase, dead) {
     eyes(ctx, 34, 5, dead);
 }
 
-function drawElephant(ctx, phase, dead) {
-    const skin = '#8f8a86';
+function drawElephant(ctx, phase, dead, c) {
+    const skin = c.skin;
     legs(ctx, 20, -22, 22, 9, 8, skin, phase);
     // tail
     ctx.beginPath();
@@ -111,18 +126,34 @@ function drawElephant(ctx, phase, dead) {
     ctx.strokeStyle = OUTLINE;
     ctx.stroke();
     ellipse(ctx, -4, 0, 40, 27, skin);
+    if (c.hair) {
+        // shaggy fur of a mammoth
+        ctx.strokeStyle = c.hair;
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 9; i++) {
+            const x = -36 + i * 8;
+            ctx.beginPath();
+            ctx.moveTo(x, -20 + (i % 2) * 6);
+            ctx.quadraticCurveTo(x - 4, 0, x, 20 - (i % 2) * 6);
+            ctx.stroke();
+        }
+    }
     // ears flap a little
     const flap = Math.sin(phase / 3) * 0.15;
-    ellipse(ctx, 26, -22, 14, 18, '#a29c97', -0.5 + flap);
-    ellipse(ctx, 26, 22, 14, 18, '#a29c97', 0.5 - flap);
+    ellipse(ctx, 26, -22, c.hair ? 10 : 14, c.hair ? 12 : 18, c.ears, -0.5 + flap);
+    ellipse(ctx, 26, 22, c.hair ? 10 : 14, c.hair ? 12 : 18, c.ears, 0.5 - flap);
     ellipse(ctx, 38, 0, 16, 14, skin);
-    // tusks
+    // tusks: mammoth tusks are long and curl outwards
     [-1, 1].forEach(side => {
         ctx.beginPath();
         ctx.moveTo(46, side * 7);
-        ctx.quadraticCurveTo(58, side * 9, 62, side * 4);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = '#f6e9cf';
+        if (c.bigTusks) {
+            ctx.bezierCurveTo(66, side * 14, 76, side * 26, 66, side * 32);
+        } else {
+            ctx.quadraticCurveTo(58, side * 9, 62, side * 4);
+        }
+        ctx.lineWidth = c.bigTusks ? 5 : 4;
+        ctx.strokeStyle = c.tusk;
         ctx.stroke();
     });
     // trunk
@@ -151,20 +182,24 @@ const SIZE = {
     [ENEMY_KIND.ELEPHANT]: 1.0,
 };
 
+const bodyOf = unit => unit.sprite || unit.kind;
+const colorsOf = unit => PALETTES[bodyOf(unit)][unit.palette] || PALETTES[bodyOf(unit)].default;
+
 export function drawAnimal(ctx, unit) {
-    const draw = DRAW[unit.kind];
+    const kind = bodyOf(unit);
+    const draw = DRAW[kind];
     ctx.save();
     ctx.translate(unit.x, unit.y);
 
     // shadow
     ctx.beginPath();
-    ctx.ellipse(5, 8, 34 * SIZE[unit.kind] * (unit.kind === ENEMY_KIND.ELEPHANT ? 1.4 : 1), 20, unit.angle, 0, Math.PI * 2);
+    ctx.ellipse(5, 8, 34 * SIZE[kind] * (kind === ENEMY_KIND.ELEPHANT ? 1.4 : 1), 20, unit.angle, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(90, 40, 10, 0.25)';
     ctx.fill();
 
     ctx.rotate(unit.angle);
-    ctx.scale(SIZE[unit.kind], SIZE[unit.kind]);
-    draw(ctx, unit.walkPhase, false);
+    ctx.scale(SIZE[kind], SIZE[kind]);
+    draw(ctx, unit.walkPhase, false, colorsOf(unit));
 
     // claw / bite slash when attacking
     if (unit.attackFlash > 0) {
@@ -189,8 +224,9 @@ export function drawDeadAnimal(ctx, unit) {
     ctx.fillStyle = 'rgba(120, 25, 15, 0.4)';
     ctx.fill();
     ctx.rotate(unit.angle);
-    ctx.scale(SIZE[unit.kind], -SIZE[unit.kind] * 0.8); // lying on the side
+    const kind = bodyOf(unit);
+    ctx.scale(SIZE[kind], -SIZE[kind] * 0.8); // lying on the side
     ctx.globalAlpha = 0.85;
-    DRAW[unit.kind](ctx, 0, true);
+    DRAW[kind](ctx, 0, true, colorsOf(unit));
     ctx.restore();
 }
