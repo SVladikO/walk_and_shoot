@@ -1,8 +1,9 @@
 import {isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawExplosion, drawScorch, drawWeaponRange} from "./sprites";
-import {WEAPONS} from "./gun";
+import {drawArena, drawDroppedGun, drawExplosion, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {getWeaponByType, WEAPONS} from "./gun";
+import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
 import {createMissionEnemies} from "./enemy";
 import {Footprints} from "./footprints";
@@ -13,7 +14,10 @@ import {
     DAMAGE_BOOST_TIME,
     drawBottles,
     drawDamageBoost,
+    drawHealing,
+    drawPickupText,
     getBottleAt,
+    HEAL_SPEED,
     isInReach,
 } from "./pickups";
 
@@ -32,9 +36,8 @@ class Game {
              onSetIsUserDead,
              onLevelComplete = () => {},
              onUserDied = () => {},
-             isUserSoundEnabled,
              gameSpeed,
-             isEnemySoundEnabled,
+             shootVolume,
              isBulletFlyLimited,
              isUserControlBulletDirection,
              isBigBulletsImageEnabled,
@@ -80,8 +83,7 @@ class Game {
         this.camY = 0;
 
         this.gameSpeed = gameSpeed;
-        this.isUserSoundEnabled = isUserSoundEnabled;
-        this.isEnemySoundEnabled = isEnemySoundEnabled;
+        this.shootVolume = shootVolume;
         game.isBulletFlyLimited = isBulletFlyLimited;
         this.inPlay = false;
         this.levelId = 0;
@@ -149,7 +151,14 @@ class Game {
 
         this.bottles = createBottles(level, this.grid);
         this.damageBoostUntil = 0;      // in play time (this.elapsed)
+        this.carriedHealthBottles = 0;  // health bottles in the bag (HUD)
+        // Mission: only the start guns, more are taken from killed gangsters. Classic: every gun.
+        this.ownedWeapons = new Set(level.isMission ? level.startGuns : WEAPONS.map(weapon => weapon.type));
+        this.droppedGuns = [];
+        this.gunPickup = null;
+        this.isHealing = false;
         this.explosions = [];
+        this.soundWaves = [];
         this.enemies = level.isMission
             ? createMissionEnemies(level.enemies)
             : this.screenMainCanvas.getEnemies(level.enemies);
@@ -219,7 +228,7 @@ class Game {
      * Give the player another gun (header slots or keys 1-3).
      */
     setUserWeapon(weapon) {
-        if (!this.user || this.user.isDead()) {
+        if (!this.user || this.user.isDead() || !this.ownedWeapons.has(weapon.type)) {
             return;
         }
         this.user.setWeapon(weapon);
@@ -280,10 +289,68 @@ class Game {
         if (bottle.type === BOTTLE.DAMAGE) {
             this.damageBoostUntil = this.elapsed + DAMAGE_BOOST_TIME;
         } else {
-            this.user.health = this.user.maxHealth;
+            this.carriedHealthBottles += 1;
         }
         this.stats.bottles += 1;
         return true;
+    }
+
+    /**
+     * A killed gangster drops his gun if the player does not have that gun yet.
+     */
+    dropGun(enemy) {
+        const type = enemy.weapon?.type;
+        if (enemy.isAnimal || !type || this.ownedWeapons.has(type)
+            || this.droppedGuns.some(gun => gun.weapon.type === type)) {
+            return;
+        }
+        this.droppedGuns.push({
+            weapon: getWeaponByType(type),
+            x: enemy.x + 18,
+            y: enemy.y + 10,
+            angle: enemy.angle + 0.6,
+        });
+    }
+
+    getDroppedGunAt(x, y) {
+        return this.droppedGuns.find(gun => Math.hypot(gun.x - x, gun.y - y) <= 34);
+    }
+
+    /** Take a dropped gun under the mouse if the player stands close to it. */
+    tryTakeGun(x, y) {
+        const gun = this.getDroppedGunAt(x, y);
+        if (!gun || !isInReach(gun, this.user) || this.user.isDead()) {
+            return false;
+        }
+        this.droppedGuns = this.droppedGuns.filter(item => item !== gun);
+        this.ownedWeapons.add(gun.weapon.type);
+        this.user.setWeapon(gun.weapon);
+        this.gunPickup = {name: gun.weapon.name, at: performance.now()};
+        return true;
+    }
+
+    /**
+     * Drink a carried health bottle (HUD button): health refills over time.
+     */
+    drinkHealthBottle() {
+        const user = this.user;
+        if (!this.inPlay || !user || user.isDead() || this.isHealing
+            || this.carriedHealthBottles <= 0 || user.health >= user.maxHealth) {
+            return;
+        }
+        this.carriedHealthBottles -= 1;
+        this.isHealing = true;
+    }
+
+    /** All damage to the player goes here: it also breaks a running health bottle. */
+    hurtUser(amount) {
+        this.user.health -= amount;
+        this.isHealing = false;
+    }
+
+    /** ms left of the damage boost (0 when off). */
+    getDamageBoostLeft() {
+        return Math.max(0, (this.damageBoostUntil || 0) - (this.elapsed || 0));
     }
 
     getDamageMultiplier() {
@@ -294,22 +361,31 @@ class Game {
      * Rocket explosion: hurts every enemy in the radius (half damage at the edge),
      * leaves a scorch mark and is heard by enemies around.
      */
-    explode(x, y, {radius, damage}, multiplier = 1) {
+    explode(x, y, {radius, damage, soundDistance = 800}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
         this.explosions.push({x, y, radius, startedAt: performance.now()});
         drawScorch(this.static_ctx, x, y, radius);
+        // Enemy rockets hurt the player, player rockets hurt enemies.
+        if (ownerType === UNIT_TYPE.UNIT) {
+            const distance = Math.hypot(this.user.x - x, this.user.y - y);
+            if (distance <= radius) {
+                this.hurtUser(damage * (1 - 0.5 * distance / radius));
+            }
+            return;
+        }
         this.enemies.forEach(enemy => {
             const distance = Math.hypot(enemy.x - x, enemy.y - y);
             if (enemy.isDead() || distance > radius) return;
             enemy.health -= damage * multiplier * (1 - 0.5 * distance / radius);
             enemy.onHit?.();
         });
-        this.makeNoise(x, y);
+        this.makeNoise(x, y, soundDistance);
     }
 
-    /** The player fired: enemies within hearing distance turn to the sound. */
-    makeNoise(x, y) {
+    /** The player fired: enemies within the sound distance turn to the sound. */
+    makeNoise(x, y, soundDistance) {
         const now = performance.now();
-        this.enemies.forEach(enemy => enemy.ai && enemy.onNoise(x, y, now));
+        this.soundWaves.push({x, y, radius: soundDistance, startedAt: now});
+        this.enemies.forEach(enemy => enemy.ai && enemy.onNoise(x, y, soundDistance, now));
     }
 
     drawAll() {
@@ -323,6 +399,14 @@ class Game {
         const dt = Math.min(50, now - this.lastFrameAt);   // pauses do not count
         this.lastFrameAt = now;
         this.elapsed += dt;
+
+        if (this.isHealing) {
+            const user = this.user;
+            user.health = Math.min(user.maxHealth, user.health + user.maxHealth * HEAL_SPEED * dt / 1000);
+            if (user.health >= user.maxHealth) {
+                this.isHealing = false;
+            }
+        }
 
         this.flyBullets.forEach(bullet => bullet.move());
         this.flyBullets = this.flyBullets.filter(bullet => !bullet.isDead);
@@ -340,6 +424,7 @@ class Game {
             if (!enemy.isDead()) return;
             enemy.render(this.user.x, this.user.y, this.static_ctx);
             this.bodies.push({x: enemy.x, y: enemy.y});
+            if (this.level.isMission) this.dropGun(enemy);
             this.stats.kills += 1;
             if (enemy.isAnimal) this.stats.animals += 1;
         });
@@ -350,6 +435,8 @@ class Game {
         this.footprints.track(this.user, now);
         this.footprints.draw(this.ctx, now);
         drawBottles(this.ctx, this.bottles, this.user, now);
+        this.droppedGuns.forEach(gun =>
+            drawDroppedGun(this.ctx, gun.weapon, gun.x, gun.y, gun.angle, isInReach(gun, this.user), now));
 
         const visibleEnemies = this.enemies
             .filter(enemy => this.isOnScreen(enemy.x, enemy.y))
@@ -360,10 +447,20 @@ class Game {
         if (!this.user.isDead()) {
             drawWeaponRange(this.ctx, this.user.x, this.user.y, this.user.angle, this.user.weapon);
             drawDamageBoost(this.ctx, this.user, this.damageBoostUntil - this.elapsed, now);
+            if (this.isHealing) {
+                drawHealing(this.ctx, this.user, now);
+            }
+            if (this.gunPickup && now - this.gunPickup.at < 1200) {
+                drawPickupText(this.ctx, this.user.x, this.user.y - 70, (now - this.gunPickup.at) / 1200,
+                    {text: `+${this.gunPickup.name.toUpperCase()}`, textColor: '#f6e9cf'});
+            }
         }
         this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
         this.flyBullets.forEach(bullet => bullet.render());
+
+        this.soundWaves = this.soundWaves.filter(wave => now - wave.startedAt < 700);
+        this.soundWaves.forEach(wave => drawSoundWave(this.ctx, wave.x, wave.y, wave.radius, (now - wave.startedAt) / 700));
 
         this.explosions = this.explosions.filter(boom => now - boom.startedAt < 450);
         this.explosions.forEach(boom => drawExplosion(this.ctx, boom.x, boom.y, boom.radius, (now - boom.startedAt) / 450));
@@ -401,8 +498,9 @@ class Game {
             this.mousePositionX = e.clientX + this.camX;
             this.mousePositionY = e.clientY + this.camY;
             // Hand cursor over a bottle the player can take.
-            const bottle = this.bottles && getBottleAt(this.bottles, this.mousePositionX, this.mousePositionY);
-            this.canvas_board.style.cursor = bottle && isInReach(bottle, this.user) ? 'pointer' : '';
+            const item = this.bottles && (getBottleAt(this.bottles, this.mousePositionX, this.mousePositionY)
+                || this.getDroppedGunAt(this.mousePositionX, this.mousePositionY));
+            this.canvas_board.style.cursor = item && isInReach(item, this.user) ? 'pointer' : '';
         }
 
         const onKeyPressed = e => {
@@ -410,7 +508,7 @@ class Game {
             if (e.key === ' ') {
                 self.user.reloadGun();        // reload weapon
             }
-            const weapon = WEAPONS[Number(e.key) - 1];
+            const weapon = e.key === '0' ? WEAPONS[9] : WEAPONS[Number(e.key) - 1];
             if (weapon) {
                 self.setUserWeapon(weapon);   // switch gun with 1-3
             }
@@ -423,7 +521,8 @@ class Game {
             if (e.target.tagName !== 'CANVAS' || !self.inPlay) {
                 return;
             }
-            if (self.tryTakeBottle(e.clientX + self.camX, e.clientY + self.camY)) {
+            const x = e.clientX + self.camX, y = e.clientY + self.camY;
+            if (self.tryTakeBottle(x, y) || self.tryTakeGun(x, y)) {
                 return;
             }
             if (self.isAutoShoot) {

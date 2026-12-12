@@ -4,18 +4,15 @@ import {useDispatch, useSelector} from 'react-redux'
 
 import {
     closeSettings,
-    disableUserSound,
-    enableUserSound,
     openSettings,
     setIsUserDead,
     increaseGameSpeed,
     decreaseGameSpeed,
-    enableEnemySound,
-    disableEnemySound,
     setIsBulletFlyLimited,
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
+    setShootVolume,
     selectMissionLevel,
     recordMissionAttempt,
     recordMissionFail,
@@ -31,6 +28,8 @@ import {
     HeaderWrapper,
     HealthBar,
     HealthRow,
+    BoostTimer,
+    HudBottleButton,
     LevelBanner,
     ResultStars,
     ResultTable,
@@ -43,6 +42,7 @@ import {
     StatusPanel,
     Title,
     Toggle,
+    VolumeRow,
     Wrapper
 } from './play-room.page.style.js'
 
@@ -54,6 +54,7 @@ import {colors} from "../../utils/theme";
 import {PLAY_MODE} from "../../utils/types";
 import {getMissionLevel, getStars, MISSION, MISSION_LEVELS} from "../../utils/mission.data";
 import {URL} from "../../App";
+import {getEnemyGunTypes} from "../../utils/enemy";
 
 /** The level to play, classic or mission, as game.start() expects it. */
 function useCurrentLevel() {
@@ -80,8 +81,7 @@ const PlayRoomPage = () => {
     const {
         isShowSettings,
         isUserDead,
-        isUserSoundEnabled,
-        isEnemySoundEnabled,
+        shootVolume,
         gameSpeed,
         isBulletFlyLimited,
         isUserControlBulletDirection,
@@ -120,8 +120,7 @@ const PlayRoomPage = () => {
             onSetIsUserDead,
             onLevelComplete,
             onUserDied,
-            isUserSoundEnabled,
-            isEnemySoundEnabled,
+            shootVolume,
             isBulletFlyLimited,
             gameSpeed,
             isUserControlBulletDirection,
@@ -171,7 +170,10 @@ const PlayRoomPage = () => {
  * Read player stats from the game loop for the HUD.
  */
 function useUserStats() {
-    const [stats, setStats] = useState({health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null, targetsLeft: 0});
+    const [stats, setStats] = useState({
+        health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null, targetsLeft: 0,
+        healthBottles: 0, isHealing: false, boostSeconds: 0, ownedGuns: '',
+    });
 
     useEffect(() => {
         const id = setInterval(() => {
@@ -184,6 +186,10 @@ function useUserStats() {
                     bulletAmount: user.bulletAmount,
                     weaponType: user.weapon.type,
                     targetsLeft: (game.enemies || []).filter(enemy => enemy.isTarget).length,
+                    healthBottles: game.carriedHealthBottles || 0,
+                    isHealing: !!game.isHealing,
+                    boostSeconds: Math.ceil(game.getDamageBoostLeft() / 1000),
+                    ownedGuns: [...(game.ownedWeapons || [])].join(','),
                 };
                 const changed = Object.keys(next).some(key => next[key] !== prev[key]);
                 return changed ? next : prev;
@@ -202,11 +208,33 @@ const Heart = () => (
     </svg>
 );
 
+const BottleIcon = () => (
+    <svg viewBox="0 0 24 32" aria-hidden="true">
+        <path d="M9 2 h6 v5 q6 2 6 9 v11 q0 3 -3 3 H6 q-3 0 -3 -3 V16 q0 -7 6 -9Z"
+              fill="#dff0eb" stroke={colors.bgDark} strokeWidth="1.5"/>
+        <path d="M3.8 17 H20.2 V27 q0 2.2 -2.2 2.2 H6 q-2.2 0 -2.2 -2.2Z" fill={colors.red}/>
+        <rect x="8.5" y="0.8" width="7" height="4" rx="1" fill="#b8612f" stroke={colors.bgDark}/>
+        <path d="M10.5 19 h3 v2.5 h2.5 v3 h-2.5 v2.5 h-3 v-2.5 h-2.5 v-3 h2.5Z" fill={colors.cream}/>
+    </svg>
+);
+
+const BoltIcon = () => (
+    <svg viewBox="0 0 16 24" aria-hidden="true">
+        <path d="M10 1 L2 14 H7 L5 23 L14 9 H9Z" fill="#f39a1e" stroke={colors.bgDark} strokeWidth="1.2"/>
+    </svg>
+);
+
 const Header = ({level}) => {
     const dispatch = useDispatch();
     const {selectedLevel} = useSelector(state => state.app);
     const avatarRef = useRef(null);
-    const {health, maxHealth, bulletAmount, weaponType, targetsLeft} = useUserStats();
+    const {
+        health, maxHealth, bulletAmount, weaponType, targetsLeft, healthBottles, isHealing, boostSeconds, ownedGuns,
+    } = useUserStats();
+    const levelGuns = level.isMission
+        ? new Set([...level.startGuns, ...getEnemyGunTypes(level.enemies)])
+        : null;
+    const canDrink = healthBottles > 0 && !isHealing && health > 0 && health < maxHealth;
 
     useEffect(() => {
         const canvas = avatarRef.current;
@@ -226,12 +254,39 @@ const Header = ({level}) => {
                     </div>
                     <HealthRow>
                         <Heart/>
-                        <HealthBar $value={100 * health / maxHealth}/>
+                        <HealthBar $value={100 * health / maxHealth} $healing={isHealing}/>
                     </HealthRow>
                 </StatusPanel>
+                <HudBottleButton
+                    type="button"
+                    disabled={!canDrink}
+                    $healing={isHealing}
+                    // keep focus on the board: SPACE (reload) must not press this button
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => game.drinkHealthBottle()}
+                    title={isHealing
+                        ? 'Healing... any damage stops it'
+                        : healthBottles > 0
+                            ? 'Drink a health bottle: health refills in a few seconds'
+                            : 'No health bottles. Find them on the map'}
+                >
+                    <BottleIcon/>
+                    <span>×{healthBottles}</span>
+                </HudBottleButton>
+                {boostSeconds > 0 && (
+                    <BoostTimer title="Damage x2">
+                        <BoltIcon/>
+                        <span>x2 {boostSeconds}s</span>
+                    </BoostTimer>
+                )}
             </LineGroup>
             <LineGroup>
-                <GunList weaponType={weaponType} bulletAmount={bulletAmount}/>
+                <GunList
+                    weaponType={weaponType}
+                    bulletAmount={bulletAmount}
+                    ownedGuns={ownedGuns.split(',')}
+                    levelGuns={levelGuns}
+                />
                 <IconButton title="Settings" onClick={() => dispatch(openSettings())}>
                     <SettingsIcon/>
                 </IconButton>
@@ -243,8 +298,7 @@ const Header = ({level}) => {
 const Settings = () => {
     let navigate = useNavigate();
     const {
-        isUserSoundEnabled,
-        isEnemySoundEnabled,
+        shootVolume,
         gameSpeed,
         isBulletFlyLimited,
         isUserControlBulletDirection,
@@ -253,8 +307,6 @@ const Settings = () => {
     } = useSelector(state => state.app);
     const dispatch = useDispatch();
 
-    const onSwitchUserSound = () => isUserSoundEnabled ? dispatch(disableUserSound()) : dispatch(enableUserSound());
-    const onSwitchEnemySound = () => isEnemySoundEnabled ? dispatch(disableEnemySound()) : dispatch(enableEnemySound());
 
     const onIncreaseGameSpeed = () => dispatch(increaseGameSpeed())
     const onDecreaseGameSpeed = () => dispatch(decreaseGameSpeed())
@@ -268,8 +320,19 @@ const Settings = () => {
         <Overlay>
             <Popup>
                 <Title>SETTINGS</Title>
-                <SettingsItem is={isUserSoundEnabled} label="User shoot sound" onClick={onSwitchUserSound}/>
-                <SettingsItem is={isEnemySoundEnabled} label="Enemy shoot sound" onClick={onSwitchEnemySound}/>
+                <VolumeRow>
+                    <span>Shot volume</span>
+                    <input
+                        type="range"
+                        min="0"
+                        max="10"
+                        step="1"
+                        value={shootVolume}
+                        aria-label="Shot volume"
+                        onChange={e => dispatch(setShootVolume(Number(e.target.value)))}
+                    />
+                    <b>{shootVolume === 0 ? 'OFF' : shootVolume}</b>
+                </VolumeRow>
                 <SettingsItem is={isBulletFlyLimited} label="Limit bullet distance"
                               onClick={onSwitchBulletFlyLimited}/>
                 <SettingsItem is={isUserControlBulletDirection} label="User control bullet direction"

@@ -1,7 +1,9 @@
 /**
- * Bottles on the ground. Click a bottle while standing close to it to drink it.
- *   HEALTH - health goes back to full.
- *   DAMAGE - your guns deal x2 damage for DAMAGE_BOOST_TIME.
+ * Bottles on the ground. Click a bottle while standing close to it to take it.
+ *   HEALTH - goes to your bag (HUD, next to the health bar). Click it there to drink:
+ *            health refills over time, HEAL_SPEED of max health per second.
+ *            Any damage while healing stops the effect.
+ *   DAMAGE - drunk at once: your guns deal x2 damage for DAMAGE_BOOST_TIME.
  */
 import {FONT_FAMILY} from './theme';
 
@@ -15,9 +17,10 @@ export const BOTTLE = {
 
 export const DAMAGE_BOOST = 2;            // damage multiplier
 export const DAMAGE_BOOST_TIME = 20000;   // ms of play time
+export const HEAL_SPEED = 0.4;            // share of max health per second: 20% -> full in 2s
 
 const LOOK = {
-    [BOTTLE.HEALTH]: {liquid: '#e0332b', text: '+HEALTH', textColor: '#7ad36b', label: 'cross'},
+    [BOTTLE.HEALTH]: {liquid: '#e0332b', text: '+1 HEALTH BOTTLE', textColor: '#7ad36b', label: 'cross'},
     [BOTTLE.DAMAGE]: {liquid: '#f39a1e', text: 'DAMAGE x2', textColor: '#f39a1e', label: 'bolt'},
 };
 
@@ -50,8 +53,8 @@ export function drawBottles(ctx, bottles, user, now) {
     });
 }
 
-/** Rising text after drinking. */
-function drawPickupText(ctx, x, y, progress, {text, textColor}) {
+/** Rising text after taking something. progress 0..1 */
+export function drawPickupText(ctx, x, y, progress, {text, textColor}) {
     ctx.save();
     ctx.globalAlpha = 1 - progress;
     ctx.font = `28px ${FONT_FAMILY}`;
@@ -65,7 +68,7 @@ function drawPickupText(ctx, x, y, progress, {text, textColor}) {
 }
 
 /**
- * Glow around the player while the damage boost works, and seconds left.
+ * Glow around the player while the damage boost works (seconds left are in the HUD).
  */
 export function drawDamageBoost(ctx, user, msLeft, now) {
     if (msLeft <= 0) {
@@ -78,15 +81,22 @@ export function drawDamageBoost(ctx, user, msLeft, now) {
     ctx.lineWidth = 3;
     ctx.strokeStyle = `rgba(243, 154, 30, ${0.45 + pulse * 0.4})`;
     ctx.stroke();
+    ctx.restore();
+}
 
-    ctx.font = `18px ${FONT_FAMILY}`;
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = OUTLINE;
-    const text = `x${DAMAGE_BOOST} DAMAGE ${Math.ceil(msLeft / 1000)}s`;
-    ctx.strokeText(text, user.x, user.y + 58);
-    ctx.fillStyle = '#f39a1e';
-    ctx.fillText(text, user.x, user.y + 58);
+/** Green rising sparkles around the player while a health bottle works. */
+export function drawHealing(ctx, user, now) {
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+        const t = ((now / 900) + i / 6) % 1;
+        const a = i * 1.7;
+        const x = user.x + Math.cos(a) * 22;
+        const y = user.y + 20 - t * 50;
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = '#7ad36b';
+        ctx.fillRect(x - 1.5, y - 5, 3, 10);
+        ctx.fillRect(x - 5, y - 1.5, 10, 3);
+    }
     ctx.restore();
 }
 

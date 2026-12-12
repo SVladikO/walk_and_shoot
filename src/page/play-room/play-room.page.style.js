@@ -89,7 +89,7 @@ export const HealthBar = styled.div`
         position: absolute;
         inset: 0;
         width: ${p => p.$value}%;
-        background: ${colors.red};
+        background: ${p => p.$healing ? '#5cb85c' : colors.red};
         border-radius: 4px;
         transition: width 0.2s;
     }
@@ -337,5 +337,91 @@ export const ResultTable = styled.table`
     small {
         font-size: 16px;
         opacity: 0.6;
+    }
+`;
+
+const healPulse = keyframes`
+    0%, 100% { border-color: ${colors.bgDark}; }
+    50% { border-color: #7ad36b; }
+`;
+
+/** Carried health bottles: click to drink. */
+export const HudBottleButton = styled.button`
+    ${panel};
+    ${displayFont};
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 35px;
+    box-sizing: border-box;
+    padding: 2px 8px 2px 6px;
+    cursor: pointer;
+    color: ${colors.cream};
+    font-size: 18px;
+    transition: transform 0.1s;
+
+    svg {
+        width: 16px;
+        height: 22px;
+    }
+
+    &:hover:not(:disabled) {
+        transform: translateY(-1px);
+        border-color: ${colors.cream};
+    }
+
+    &:disabled {
+        cursor: default;
+    }
+
+    &:disabled svg {
+        opacity: ${p => p.$healing ? 1 : 0.45};
+    }
+
+    ${p => p.$healing && css`
+        animation: ${healPulse} 0.6s infinite;
+    `}
+`;
+
+/** Seconds left of the x2 damage bottle. */
+export const BoostTimer = styled.div`
+    ${panel};
+    ${displayFont};
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 35px;
+    box-sizing: border-box;
+    padding: 2px 8px 2px 6px;
+    color: #f39a1e;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+
+    svg {
+        width: 12px;
+        height: 18px;
+    }
+`;
+
+/** Settings row with a 0-10 slider. */
+export const VolumeRow = styled.label`
+    display: grid;
+    grid-template-columns: 1fr 150px 36px;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    padding: 4px 0;
+    border-bottom: 1px dashed rgba(20, 48, 51, 0.25);
+
+    input {
+        width: 100%;
+        accent-color: ${colors.red};
+        cursor: pointer;
+    }
+
+    b {
+        font-weight: normal;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
     }
 `;

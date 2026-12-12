@@ -6,18 +6,30 @@
  * - They turn with a limited speed: `turnTime` seconds for a half turn (180deg).
  *   They shoot only when the gun points at you and run only roughly forward,
  *   so turning costs them time.
- * - They hear your shots and turn to the sound: always when no wall is between you,
- *   through walls only when close.
+ * - They hear your shots within the gun's sound distance (a third of it through walls),
+ *   turn to the sound and get ready: no reaction delay once they see you.
  * - When they see a dead body they walk to it with the gun ready.
  * - A hit always gives you away.
  * - Calm enemies keep their gun lowered.
  */
 import {Unit} from './unit';
-import {weapon_gun1, weapon_gun2, weapon_gun3, weapon_gun4} from './gun';
+import {
+    enemy_flamethrower,
+    enemy_laser,
+    enemy_machine_gun,
+    enemy_revolver,
+    enemy_rocket,
+    enemy_sniper,
+    weapon_gun1,
+    weapon_gun2,
+    weapon_gun3,
+    weapon_gun4,
+} from './gun';
 import {ENEMY_KIND, UNIT_TYPE} from './types';
 import {FOOTPRINT} from './footprints';
 import {game} from './game';
 import {isLineClear, isOnBlock} from './utils';
+import {WALL_SOUND_FACTOR} from './gun';
 import {style} from './settings';
 import {drawAlertMarker, drawDeadUnit, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
 import {drawAnimal, drawDeadAnimal} from './animal-sprites';
@@ -46,7 +58,6 @@ const GUNNER = {
     footprint: FOOTPRINT.BOOT,
     fov: deg(110),
     viewDistance: 430,
-    hearing: 340,
     turnTime: 1,
     reaction: 350,               // ms from spotting you to the first shot
     hitRadius: 20,
@@ -63,7 +74,6 @@ const ANIMAL = {
     isTarget: false,
     onSpot: 'chase',
     aggro: 'sight',
-    hearing: 300,
     reaction: 0,
 };
 
@@ -84,9 +94,33 @@ export const ENEMY_KINDS = {
         ...GUNNER, label: 'Plasma gunner', weapon: weapon_gun4, health: 24, skin: 'trooper',
         fireInterval: 1400, burst: 2, burstGap: 280, range: 320,
     },
+    [ENEMY_KIND.REVOLVER]: {
+        ...GUNNER, label: 'Revolver gangster', weapon: enemy_revolver, health: 15, skin: 'gangster',
+        fireInterval: 1100, range: 280,
+    },
+    [ENEMY_KIND.FLAMER]: {
+        ...GUNNER, label: 'Flamer', weapon: enemy_flamethrower, health: 22, skin: 'trooper',
+        fireInterval: 1000, burst: 8, burstGap: 60, range: 170, chaseSpeed: 0.9, onSpot: 'chase',
+    },
+    [ENEMY_KIND.ROCKETEER]: {
+        ...GUNNER, label: 'Rocketeer', weapon: enemy_rocket, health: 24, skin: 'trooper',
+        fireInterval: 3000, range: 500, reaction: 600,
+    },
+    [ENEMY_KIND.LASER]: {
+        ...GUNNER, label: 'Laser trooper', weapon: enemy_laser, health: 28, skin: 'trooper',
+        fireInterval: 1500, range: 500, viewDistance: 520,
+    },
+    [ENEMY_KIND.MACHINE_GUN]: {
+        ...GUNNER, label: 'Heavy gunner', weapon: enemy_machine_gun, health: 26, skin: 'trooper',
+        fireInterval: 1600, burst: 6, burstGap: 90, range: 380, chaseSpeed: 0.6,
+    },
+    [ENEMY_KIND.SNIPER]: {
+        ...GUNNER, label: 'Sniper', weapon: enemy_sniper, health: 14, skin: 'raider',
+        fov: deg(50), viewDistance: 750, reaction: 700, fireInterval: 2600, range: 700, turnTime: 1.4,
+    },
     [ENEMY_KIND.BOSS]: {
-        ...GUNNER, label: 'Gang boss', weapon: weapon_gun4, health: 60, skin: 'trooper',
-        fireInterval: 1100, burst: 3, burstGap: 200, range: 300, turnTime: 0.8, viewDistance: 480,
+        ...GUNNER, label: 'Gang boss', weapon: enemy_laser, health: 70, skin: 'trooper',
+        fireInterval: 1100, burst: 2, burstGap: 250, range: 450, turnTime: 0.8, viewDistance: 520,
     },
     [ENEMY_KIND.TIGER]: {
         ...ANIMAL, label: 'Tiger', health: 10, footprint: FOOTPRINT.PAW,
@@ -180,17 +214,21 @@ export class Enemy extends Unit {
     }
 
     /**
-     * Called when the player shoots. With no wall between, the shot is heard
-     * from any distance; through walls only within the hearing distance.
+     * A shot or an explosion at (x, y) heard up to `soundDistance` in the open,
+     * a third of it when a wall is in between. The enemy turns to the sound, gun ready.
      */
-    onNoise(x, y, now) {
+    onNoise(x, y, soundDistance, now) {
         if (!this.provoked || this.state === ENEMY_STATE.ALERT) {
             return;
         }
-        const isClose = Math.hypot(x - this.x, y - this.y) <= this.config.hearing;
-        if (!isClose && !isLineClear(this.x, this.y, x, y)) {
+        const distance = Math.hypot(x - this.x, y - this.y);
+        if (distance > soundDistance) {
             return;
         }
+        if (distance > soundDistance * WALL_SOUND_FACTOR && !isLineClear(this.x, this.y, x, y)) {
+            return;
+        }
+        this.isReady = true;              // heard a shot: will fire without the reaction delay
         this.state = ENEMY_STATE.SUSPICIOUS;
         this.noise = {x, y};
         this.suspiciousUntil = now + SUSPICIOUS_TIME;
@@ -222,7 +260,8 @@ export class Enemy extends Unit {
 
     becomeAlert(now) {
         if (this.state !== ENEMY_STATE.ALERT) {
-            this.nextShotAt = Math.max(this.nextShotAt, now + this.config.reaction);
+            const reaction = this.isReady ? 0 : this.config.reaction;
+            this.nextShotAt = Math.max(this.nextShotAt, now + reaction);
         }
         this.state = ENEMY_STATE.ALERT;
         this.patrolTarget = null;
@@ -265,6 +304,7 @@ export class Enemy extends Unit {
 
         if (this.state === ENEMY_STATE.SUSPICIOUS && now > this.suspiciousUntil) {
             this.state = ENEMY_STATE.CALM;
+            this.isReady = false;
             this.baseFacing = this.angle;
             this.path = [];
         }
@@ -468,7 +508,7 @@ export class Enemy extends Unit {
         if (Math.abs(angleDiff(this.angle, angleToUser)) > 0.9) {
             return;
         }
-        game.user.health -= this.config.damage;
+        game.hurtUser(this.config.damage);
         this.attackFlash = 10;
         this.nextAttackAt = now + this.config.attackRate;
     }
@@ -508,6 +548,16 @@ export class Enemy extends Unit {
             drawAlertMarker(ctx, this.x, this.y - 64 - offsetY - (this.isAnimal ? 0 : 8), mark);
         }
     }
+}
+
+/** Gun types the enemies of a level carry: the only guns the player can get there. */
+export function getEnemyGunTypes(levelEnemies) {
+    const types = new Set();
+    levelEnemies.forEach(({kind}) => {
+        const config = ENEMY_KINDS[kind];
+        if (!config.isAnimal) types.add(config.weapon.type);
+    });
+    return types;
 }
 
 /**

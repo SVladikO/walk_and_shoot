@@ -31,7 +31,7 @@ export default class Bullet {
         this.fly();
         // Rockets explode wherever they stop.
         if (this.isDead && this.weapon.splash) {
-            game.explode(this.lastX, this.lastY, this.weapon.splash, this.damage / this.weapon.damage);
+            game.explode(this.lastX, this.lastY, this.weapon.splash, this.damage / this.weapon.damage, this.ownerType);
         }
     }
 
@@ -54,7 +54,7 @@ export default class Bullet {
 
         //For UNIT bullet check does it kick USER
         if (this.ownerType === UNIT_TYPE.UNIT && game.user.isBulletOn(this.lastX, this.lastY)) {
-            game.user.health -= this.damage;
+            game.hurtUser(this.damage);
             this.isDead = true;
             //changeUserHealth();
         }
