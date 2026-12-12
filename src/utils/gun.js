@@ -99,4 +99,67 @@ export const weapon_gun4 = {
     shoot: (angle, getBullet) => ([getBullet(angle)]),
 }
 
-export const WEAPONS = [weapon_gun1, weapon_gun2, weapon_gun3, weapon_gun4];
+//sniper rifle: one heavy, fast, long range bullet
+export const weapon_sniper = {
+    name: 'Sniper rifle',
+    type: GUN_TYPE.SNIPER,
+    fireRate: 1100,
+    bulletAmount: 5,
+    reloadBulletAmount: 5,
+    maxDistance: 1600,
+    damage: 14,
+    bulletSpeed: 2,
+    sound: {
+        reload: './sound/gun3_recharge.mp3',
+        shoot: './sound/gun3_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => ([getBullet(angle)]),
+}
+
+//machine gun: big belt, fast fire, a little spread
+export const weapon_machine_gun = {
+    name: 'Machine gun',
+    type: GUN_TYPE.MACHINE_GUN,
+    fireRate: 85,
+    bulletAmount: 60,
+    reloadBulletAmount: 60,
+    maxDistance: 800,
+    damage: 5,
+    sound: {
+        reload: './sound/gun1_recharge.mp3',
+        shoot: './sound/gun2_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => ([getBullet(angle + (Math.random() - 0.5) * 0.08)]),
+}
+
+//rocket launcher: slow rocket, explodes and hurts everything around
+export const weapon_rocket = {
+    name: 'Rocket launcher',
+    type: GUN_TYPE.ROCKET,
+    fireRate: 1300,
+    bulletAmount: 1,
+    reloadBulletAmount: 1,
+    maxDistance: 750,
+    damage: 30,
+    bulletSpeed: 0.6,
+    splash: {radius: 85, damage: 18},  // explosion: full damage in the middle, half at the edge
+    sound: {
+        reload: './sound/gun3_recharge.mp3',
+        shoot: './sound/gun3_shoot.mp3',
+    },
+    bulletDeadRadius: 15,
+    distanceStep: 2,
+    rechargeTime: 2,
+    shoot: (angle, getBullet) => ([getBullet(angle)]),
+}
+
+export const WEAPONS = [
+    weapon_gun1, weapon_gun2, weapon_gun3, weapon_gun4,
+    weapon_sniper, weapon_machine_gun, weapon_rocket,
+];

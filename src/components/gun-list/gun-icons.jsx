@@ -53,7 +53,46 @@ const Plasma = () => (
     </svg>
 );
 
+const OLIVE = '#7d8a4e';
+
+const Sniper = () => (
+    <svg viewBox="0 0 180 50" aria-hidden="true">
+        <path {...common} fill={RED} d="M4 24 L38 18 L42 30 L10 38 Z"/>
+        <path {...common} fill={CREAM} d="M38 17 H86 V29 H40 Z"/>
+        <path {...common} fill={CREAM} d="M86 20 H168 V25 H86 Z"/>
+        <path {...common} fill={CREAM} d="M164 18 h10 v9 h-10 Z"/>
+        <rect {...common} x="46" y="5" width="40" height="8" rx="3" fill={OUTLINE}/>
+        <path {...common} fill={CREAM} d="M54 13 v4 M78 13 v4"/>
+        <path {...common} fill="none" d="M56 29 q2 8 -6 8"/>
+    </svg>
+);
+
+const MachineGun = () => (
+    <svg viewBox="0 0 170 50" aria-hidden="true">
+        <path {...common} fill={CREAM} d="M4 20 L34 16 V30 L8 34 Z"/>
+        <path {...common} fill={CREAM} d="M34 12 H100 V30 H34 Z"/>
+        <path {...common} fill={OLIVE} d="M50 30 h22 v14 h-22 Z"/>
+        <path {...common} fill={RED} d="M100 15 H140 V27 H100 Z"/>
+        <path {...common} fill={OUTLINE} d="M106 19 h4 v4 h-4 Z M116 19 h4 v4 h-4 Z M126 19 h4 v4 h-4 Z"/>
+        <path {...common} fill={CREAM} d="M140 18 H164 V24 H140 Z"/>
+        <path {...common} fill="none" d="M120 27 l-8 16 M128 27 l8 16"/>
+    </svg>
+);
+
+const Rocket = () => (
+    <svg viewBox="0 0 170 50" aria-hidden="true">
+        <rect {...common} x="8" y="14" width="150" height="16" rx="5" fill={OLIVE}/>
+        <path {...common} fill={CREAM} d="M2 12 h12 v20 h-12 Z M150 12 h14 v20 h-14 Z"/>
+        <path {...common} fill={CREAM} d="M60 30 h12 l-3 14 h-10 Z"/>
+        <path {...common} fill={CREAM} d="M92 30 h10 l-2 10 h-9 Z"/>
+        <rect x="120" y="14" width="6" height="16" fill={RED}/>
+    </svg>
+);
+
 export const GUN_ICONS = {
+    [GUN_TYPE.SNIPER]: Sniper,
+    [GUN_TYPE.MACHINE_GUN]: MachineGun,
+    [GUN_TYPE.ROCKET]: Rocket,
     [GUN_TYPE.PISTOL]: Pistol,
     [GUN_TYPE.AK47]: Ak,
     [GUN_TYPE.GUN]: Shotgun,

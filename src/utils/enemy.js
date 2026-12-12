@@ -47,7 +47,7 @@ const GUNNER = {
     fov: deg(110),
     viewDistance: 430,
     hearing: 340,
-    turnTime: 2,
+    turnTime: 1,
     reaction: 350,               // ms from spotting you to the first shot
     hitRadius: 20,
     patrolSpeed: 0.55,
@@ -86,21 +86,21 @@ export const ENEMY_KINDS = {
     },
     [ENEMY_KIND.BOSS]: {
         ...GUNNER, label: 'Gang boss', weapon: weapon_gun4, health: 60, skin: 'trooper',
-        fireInterval: 1100, burst: 3, burstGap: 200, range: 300, turnTime: 1.6, viewDistance: 480,
+        fireInterval: 1100, burst: 3, burstGap: 200, range: 300, turnTime: 0.8, viewDistance: 480,
     },
     [ENEMY_KIND.TIGER]: {
         ...ANIMAL, label: 'Tiger', health: 10, footprint: FOOTPRINT.PAW,
-        fov: deg(140), viewDistance: 380, turnTime: 1, hitRadius: 24,
+        fov: deg(140), viewDistance: 380, turnTime: 0.5, hitRadius: 24,
         patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 3, attackRate: 700, reach: 46,
     },
     [ENEMY_KIND.BEAR]: {
         ...ANIMAL, label: 'Bear', health: 24, footprint: FOOTPRINT.BEAR,
-        fov: deg(120), viewDistance: 300, turnTime: 2, hitRadius: 28,
+        fov: deg(120), viewDistance: 300, turnTime: 1, hitRadius: 28,
         patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 5, attackRate: 1000, reach: 50,
     },
     [ENEMY_KIND.ELEPHANT]: {
         ...ANIMAL, label: 'Elephant', health: 45, footprint: FOOTPRINT.ELEPHANT,
-        fov: deg(110), viewDistance: 260, turnTime: 3.2, hitRadius: 38,
+        fov: deg(110), viewDistance: 260, turnTime: 1.6, hitRadius: 38,
         patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 8, attackRate: 1400, reach: 66, aggro: 'hurt',
     },
 };

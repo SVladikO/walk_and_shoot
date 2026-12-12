@@ -24,7 +24,7 @@ import {
     Wrapper,
 } from './mission.page.style';
 import {resetMissionProgress, selectMissionLevel} from '../../features/app.slice';
-import {getLevelIntel, MISSION, MISSION_LEVELS} from '../../utils/mission.data';
+import {getLevelIntel, getMissionLevel, MISSION, MISSION_LEVELS} from '../../utils/mission.data';
 import {ENEMY_KINDS} from '../../utils/enemy';
 
 const MAP_WIDTH = 1000;
@@ -76,6 +76,7 @@ export default function MissionPage() {
 
     const selectedProgress = missionProgress[selected];
     const intel = getLevelIntel(selected);
+    const selectedLevel = getMissionLevel(selected);
 
     return (
         <Wrapper>
@@ -129,6 +130,12 @@ export default function MissionPage() {
                                 {count} × {ENEMY_KINDS[kind].label}
                             </Chip>
                         ))}
+                        {selectedLevel.healthIds.length > 0 && (
+                            <Chip $health>{selectedLevel.healthIds.length} × Health bottle</Chip>
+                        )}
+                        {selectedLevel.damageIds.length > 0 && (
+                            <Chip $damage>{selectedLevel.damageIds.length} × Damage bottle</Chip>
+                        )}
                     </Chips>
                 </div>
                 <div>

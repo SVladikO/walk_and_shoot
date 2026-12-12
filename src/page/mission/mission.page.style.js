@@ -205,7 +205,7 @@ export const Chip = styled.span`
     font-size: 18px;
     border-radius: 999px;
     color: ${colors.cream};
-    background: ${p => p.$animal ? colors.brick : colors.ink};
+    background: ${p => p.$health ? '#2c7a3f' : p.$damage ? '#c46a0c' : p.$animal ? colors.brick : colors.ink};
 `;
 
 export const PlayButton = styled.button`

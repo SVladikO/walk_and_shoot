@@ -40,7 +40,7 @@ function ShootModeSwitch() {
 }
 
 /**
- * Header gun slots + fire mode switcher. Clicking a slot (or pressing 1-3) gives the player that gun.
+ * Header gun slots + fire mode switcher. Clicking a slot (or pressing 1-7) gives the player that gun.
  */
 export default function GunList({weaponType, bulletAmount}) {
     return (
@@ -53,7 +53,7 @@ export default function GunList({weaponType, bulletAmount}) {
                     <Slot
                         key={weapon.type}
                         $active={isActive}
-                        title={`${weapon.name} (${index + 1})`}
+                        title={`${weapon.name} (${index + 1}) · damage ${weapon.damage}${weapon.splash ? ' + blast' : ''} · range ${weapon.maxDistance}`}
                         onClick={() => game.setUserWeapon(weapon)}
                     >
                         <KeyHint>{index + 1}</KeyHint>

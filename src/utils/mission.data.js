@@ -7,6 +7,8 @@ import {ENEMY_KIND} from './types';
  *   .  free ground
  *   #  wall block
  *   U  player start
+ *   H  health bottle (click it when close: health back to full)
+ *   D  damage bottle (click it when close: x2 damage for 20s)
  *   any other letter: an enemy described in `units` of that level.
  *
  * Unit options (defaults come from the enemy kind, see enemy.js):
@@ -37,7 +39,7 @@ export const MISSION_LEVELS = [
             '..##........###.',
             '..##...b........',
             '.......###....c.',
-            '...........##...',
+            '......H....##...',
             '................',
         ],
         units: {
@@ -55,7 +57,7 @@ export const MISSION_LEVELS = [
             '......#....t....',
             '..##..#..####...',
             '..#.......#..a..',
-            '..#..t....#.....',
+            '..#..t..H.#.....',
             '.....###......#.',
             '.........b....#.',
             '..t...........#.',
@@ -74,10 +76,10 @@ export const MISSION_LEVELS = [
             '................',
             '.U..##......b...',
             '....##..##......',
-            '........##..##..',
+            '......H.##..##..',
             '..B.........##.a',
             '.....##.........',
-            '.....##...B..c..',
+            '.D...##...B..c..',
             '................',
         ],
         units: {
@@ -94,11 +96,11 @@ export const MISSION_LEVELS = [
         map: [
             '..........#.....',
             '.U........#..a..',
-            '....E.....#.....',
+            '....E.....#.H...',
             '..........####..',
             '.##...E.........',
             '.##.......s..E..',
-            '......###.......',
+            '.D....###.......',
             '.........p....s.',
         ],
         units: {
@@ -117,7 +119,7 @@ export const MISSION_LEVELS = [
             '...#.##.#.#.##..',
             '.#...#..#...#a..',
             '.#.###..###.#...',
-            '.#...s........#.',
+            '.#...s...H....#.',
             '.###.#.##.##..#.',
             '.....#..#..k..#.',
             '..k..#..#.....s.',
@@ -136,7 +138,7 @@ export const MISSION_LEVELS = [
             '................',
             '.U..##....##....',
             '....##.a..##..k.',
-            '.........t......',
+            '....H....t......',
             '..##..####..##..',
             '..##.......p##..',
             '.....t..........',
@@ -157,11 +159,11 @@ export const MISSION_LEVELS = [
         map: [
             'U.....##########',
             '......#.......k.',
-            '..##..#..t......',
+            '..##..#..t...D..',
             '..##.....####...',
             '......#..#..a...',
             '.t....#..#......',
-            '......#.....##..',
+            '......#.H...##..',
             '########...s##.q',
         ],
         units: {
@@ -181,9 +183,9 @@ export const MISSION_LEVELS = [
             '.U.#####.#####..',
             '...#...s.#...#..',
             '...#.#####.#.#.k',
-            '.....#.....#....',
+            '.....#..H..#....',
             '.#####.###.####.',
-            '.......#.s......',
+            '.......#.s..H...',
             '.p.....#....a...',
         ],
         units: {
@@ -198,13 +200,13 @@ export const MISSION_LEVELS = [
         brief: 'The gang hunts here. Bears and elephants are angry, and so are the hunters.',
         parTime: 110,
         map: [
-            'U.......##......',
+            'U.......##.D....',
             '.....B..##...E..',
-            '..##..........k.',
+            '..##......H...k.',
             '..##..####......',
             '......#..#..B...',
             '.E....#.q#......',
-            '..........##..k.',
+            '....H.....##..k.',
             '....k.....##....',
         ],
         units: {
@@ -220,10 +222,10 @@ export const MISSION_LEVELS = [
         parTime: 120,
         map: [
             'U.....#.........',
-            '......#..k...k..',
-            '..##..#.........',
+            '......#..k...k.H',
+            '..##..#...D.....',
             '..##.....######.',
-            '.........#....#.',
+            '....H....#....#.',
             '.t...s...#.X..#.',
             '.........#.g..#.',
             '....s.........#.',
@@ -246,6 +248,8 @@ const FACING = {E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2};
 export function getMissionLevel(levelIndex) {
     const level = MISSION_LEVELS[levelIndex];
     const blockIds = [];
+    const healthIds = [];
+    const damageIds = [];
     const enemies = [];
     let userStartIndex = 0;
 
@@ -256,6 +260,10 @@ export function getMissionLevel(levelIndex) {
                 blockIds.push(index);
             } else if (char === 'U') {
                 userStartIndex = index;
+            } else if (char === 'H') {
+                healthIds.push(index);
+            } else if (char === 'D') {
+                damageIds.push(index);
             } else if (level.units[char]) {
                 const {facing = 'E', ...options} = level.units[char];
                 enemies.push({...options, index, facing: FACING[facing]});
@@ -271,6 +279,8 @@ export function getMissionLevel(levelIndex) {
         userHealth: MISSION.userHealth,
         userStartIndex,
         blockIds,
+        healthIds,
+        damageIds,
         enemies,
     };
 }

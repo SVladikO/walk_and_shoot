@@ -1,11 +1,21 @@
 import {isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena} from "./sprites";
+import {drawArena, drawExplosion, drawScorch, drawWeaponRange} from "./sprites";
 import {WEAPONS} from "./gun";
 import {createGrid} from "./grid";
 import {createMissionEnemies} from "./enemy";
 import {Footprints} from "./footprints";
+import {
+    BOTTLE,
+    createBottles,
+    DAMAGE_BOOST,
+    DAMAGE_BOOST_TIME,
+    drawBottles,
+    drawDamageBoost,
+    getBottleAt,
+    isInReach,
+} from "./pickups";
 
 const distanceFromBorder = 70;
 
@@ -104,7 +114,7 @@ class Game {
         });
         this.footprints.clear();
         this.bodies = [];               // dead units other enemies can find
-        this.stats = {shots: 0, hits: 0, kills: 0, animals: 0};
+        this.stats = {shots: 0, hits: 0, kills: 0, animals: 0, bottles: 0};
         this.elapsed = 0;               // ms of real play, pauses excluded
         this.lastFrameAt = performance.now();
 
@@ -124,6 +134,9 @@ class Game {
                 yTo
             ]));
 
+        this.bottles = createBottles(level, this.grid);
+        this.damageBoostUntil = 0;      // in play time (this.elapsed)
+        this.explosions = [];
         this.enemies = level.isMission
             ? createMissionEnemies(level.enemies)
             : this.screenMainCanvas.getEnemies(level.enemies);
@@ -218,6 +231,46 @@ class Game {
         this.onLevelComplete(result);
     }
 
+    /**
+     * Drink a bottle under the mouse if the player stands close to it.
+     * Returns true when a bottle was taken (then the click does not shoot).
+     */
+    tryTakeBottle(x, y) {
+        const bottle = getBottleAt(this.bottles, x, y);
+        if (!bottle || !isInReach(bottle, this.user) || this.user.isDead()) {
+            return false;
+        }
+        bottle.taken = true;
+        bottle.takenAt = performance.now();
+        if (bottle.type === BOTTLE.DAMAGE) {
+            this.damageBoostUntil = this.elapsed + DAMAGE_BOOST_TIME;
+        } else {
+            this.user.health = this.user.maxHealth;
+        }
+        this.stats.bottles += 1;
+        return true;
+    }
+
+    getDamageMultiplier() {
+        return this.elapsed < this.damageBoostUntil ? DAMAGE_BOOST : 1;
+    }
+
+    /**
+     * Rocket explosion: hurts every enemy in the radius (half damage at the edge),
+     * leaves a scorch mark and is heard by enemies around.
+     */
+    explode(x, y, {radius, damage}, multiplier = 1) {
+        this.explosions.push({x, y, radius, startedAt: performance.now()});
+        drawScorch(this.static_ctx, x, y, radius);
+        this.enemies.forEach(enemy => {
+            const distance = Math.hypot(enemy.x - x, enemy.y - y);
+            if (enemy.isDead() || distance > radius) return;
+            enemy.health -= damage * multiplier * (1 - 0.5 * distance / radius);
+            enemy.onHit?.();
+        });
+        this.makeNoise(x, y);
+    }
+
     /** The player fired: enemies within hearing distance turn to the sound. */
     makeNoise(x, y) {
         const now = performance.now();
@@ -260,15 +313,23 @@ class Game {
         this.enemies.forEach(enemy => this.footprints.track(enemy, now));
         this.footprints.track(this.user, now);
         this.footprints.draw(this.ctx, now);
+        drawBottles(this.ctx, this.bottles, this.user, now);
 
         const visibleEnemies = this.enemies
             .filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy);
 
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
+        if (!this.user.isDead()) {
+            drawWeaponRange(this.ctx, this.user.x, this.user.y, this.user.angle, this.user.weapon);
+            drawDamageBoost(this.ctx, this.user, this.damageBoostUntil - this.elapsed, now);
+        }
         this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
         this.flyBullets.forEach(bullet => bullet.render());
+
+        this.explosions = this.explosions.filter(boom => now - boom.startedAt < 450);
+        this.explosions.forEach(boom => drawExplosion(this.ctx, boom.x, boom.y, boom.radius, (now - boom.startedAt) / 450));
 
         // Bars on top of everything so they are never covered.
         visibleEnemies.forEach(enemy => enemy.renderBars(this.ctx));
@@ -305,6 +366,9 @@ class Game {
         const onMouseOver = e => {
             this.mousePositionX = e.clientX;
             this.mousePositionY = e.clientY
+            // Hand cursor over a bottle the player can take.
+            const bottle = this.bottles && getBottleAt(this.bottles, e.clientX, e.clientY);
+            this.canvas_board.style.cursor = bottle && isInReach(bottle, this.user) ? 'pointer' : '';
         }
 
         const onKeyPressed = e => {
@@ -323,6 +387,9 @@ class Game {
         // Shoot only when clicking the board, not the HUD.
         const onMouseDown = e => {
             if (e.target.tagName !== 'CANVAS' || !self.inPlay) {
+                return;
+            }
+            if (self.tryTakeBottle(e.clientX, e.clientY)) {
                 return;
             }
             if (self.isAutoShoot) {

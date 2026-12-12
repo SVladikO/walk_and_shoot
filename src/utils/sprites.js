@@ -130,6 +130,52 @@ export const GUNS = {
             fillStroke(ctx, '#8ae8ff', 1.5);
         },
     },
+    [GUN_TYPE.SNIPER]: {
+        muzzle: 56,
+        support: 26,
+        flashSize: 16,
+        tracer: {length: 34, width: 2.2},
+        draw(ctx) {
+            part(ctx, -20, 0, 18, 6, WOOD_DARK, 2.5);    // stock
+            part(ctx, -3, 0, 22, 6, '#4a5a3a', 2);       // body
+            part(ctx, 18, 0, 38, 3, METAL, 1);           // long thin barrel
+            part(ctx, 52, 0, 5, 4.5, METAL, 1);          // muzzle brake
+            part(ctx, 0, 0, 18, 4, '#1f1d1b', 2);        // scope on top
+            ctx.beginPath();
+            ctx.arc(17, 0, 2.5, 0, Math.PI * 2);
+            fillStroke(ctx, '#6fc3df', 1);               // scope lens
+        },
+    },
+    [GUN_TYPE.MACHINE_GUN]: {
+        muzzle: 48,
+        support: 26,
+        flashSize: 20,
+        tracer: {length: 20, width: 3.2},
+        draw(ctx) {
+            part(ctx, -18, 0, 16, 7, METAL, 2);          // stock
+            part(ctx, -3, 0, 24, 9, '#4d4a45', 2);       // receiver
+            part(ctx, 3, 8, 12, 8, '#5b6b3a', 2);        // ammo box on the side
+            part(ctx, 21, 0, 20, 6, METAL, 2);           // barrel jacket
+            ctx.fillStyle = '#1f1d1b';
+            [24, 28, 32, 36].forEach(x => ctx.fillRect(x, -1.5, 2, 3));   // cooling holes
+            part(ctx, 41, 0, 7, 3.5, METAL, 1);          // barrel end
+        },
+    },
+    [GUN_TYPE.ROCKET]: {
+        muzzle: 42,
+        support: 22,
+        flashSize: 26,
+        tracer: {length: 22, width: 5},
+        projectile: 'rocket',
+        draw(ctx) {
+            part(ctx, -24, 0, 66, 10, '#5b6b3a', 4);     // launch tube
+            part(ctx, -26, 0, 6, 12, '#3f4a28', 2);      // back cap
+            part(ctx, 36, 0, 7, 12, '#3f4a28', 2);       // front cap
+            part(ctx, 4, 0, 10, 12, '#3f4a28', 2);       // grip block
+            ctx.fillStyle = '#e0332b';
+            ctx.fillRect(24, -5, 3, 10);                 // warning stripe
+        },
+    },
 };
 
 export function getGunSprite(weapon) {
@@ -474,6 +520,104 @@ function drawPlasmaBolt(ctx, len, w, effect) {
     ctx.fill();
 }
 
+/** Rocket with a flickering flame. */
+function drawRocket(ctx, len, w) {
+    const flame = len * (0.6 + Math.random() * 0.4);
+    const fire = ctx.createLinearGradient(-len - flame, 0, -len, 0);
+    fire.addColorStop(0, 'rgba(255, 150, 50, 0)');
+    fire.addColorStop(1, 'rgba(255, 240, 180, 1)');
+    ctx.fillStyle = fire;
+    ctx.beginPath();
+    ctx.moveTo(-len - flame, 0);
+    ctx.lineTo(-len, -w * 0.7);
+    ctx.lineTo(-len, w * 0.7);
+    ctx.closePath();
+    ctx.fill();
+
+    roundRect(ctx, -len, -w / 2, len, w, w / 2);
+    fillStroke(ctx, '#5b6b3a', 1.5);
+    ctx.beginPath();
+    ctx.moveTo(0, -w / 2);
+    ctx.lineTo(w, 0);
+    ctx.lineTo(0, w / 2);
+    ctx.closePath();
+    fillStroke(ctx, '#e0332b', 1.5);
+    [-1, 1].forEach(side => {
+        ctx.beginPath();
+        ctx.moveTo(-len, side * w / 2);
+        ctx.lineTo(-len - 4, side * w * 1.1);
+        ctx.lineTo(-len + 5, side * w / 2);
+        fillStroke(ctx, '#3f4a28', 1);
+    });
+}
+
+/**
+ * Explosion: a growing fire ball that fades away. progress 0..1.
+ */
+export function drawExplosion(ctx, x, y, radius, progress) {
+    ctx.save();
+    const r = radius * (0.4 + progress * 0.6);
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
+    glow.addColorStop(0, `rgba(255, 250, 220, ${1 - progress})`);
+    glow.addColorStop(0.4, `rgba(255, 180, 60, ${0.9 * (1 - progress)})`);
+    glow.addColorStop(1, 'rgba(200, 60, 20, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, radius * (0.6 + progress * 0.5), 0, Math.PI * 2);
+    ctx.lineWidth = 3 * (1 - progress);
+    ctx.strokeStyle = `rgba(255, 240, 200, ${0.8 * (1 - progress)})`;
+    ctx.stroke();
+    ctx.restore();
+}
+
+/** Scorch mark left on the ground (static layer). */
+export function drawScorch(ctx, x, y, radius) {
+    ctx.save();
+    const g = ctx.createRadialGradient(x, y, 0, x, y, radius * 0.7);
+    g.addColorStop(0, 'rgba(40, 20, 10, 0.45)');
+    g.addColorStop(1, 'rgba(40, 20, 10, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
+/**
+ * How far the current gun shoots: a faint dashed circle around the player
+ * plus a bright arc and a dashed line in the aim direction.
+ */
+export function drawWeaponRange(ctx, x, y, angle, weapon) {
+    const range = weapon.maxDistance;
+    ctx.save();
+    ctx.setLineDash([6, 10]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(42, 26, 18, 0.22)';
+    ctx.beginPath();
+    ctx.arc(x, y, range, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.setLineDash([3, 9]);
+    ctx.strokeStyle = 'rgba(255, 246, 220, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(angle) * 40, y + Math.sin(angle) * 40);
+    ctx.lineTo(x + Math.cos(angle) * range, y + Math.sin(angle) * range);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(224, 51, 43, 0.75)';
+    const arc = Math.min(0.35, 60 / range);
+    ctx.beginPath();
+    ctx.arc(x, y, range, angle - arc, angle + arc);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
 export function drawTracer(ctx, x, y, angle, weapon, scale = 1) {
     const sprite = getGunSprite(weapon);
     const effect = getEffect(weapon);
@@ -485,6 +629,12 @@ export function drawTracer(ctx, x, y, angle, weapon, scale = 1) {
 
     if (sprite.effect === 'plasma') {
         drawPlasmaBolt(ctx, len, w, effect);
+        ctx.restore();
+        return;
+    }
+
+    if (sprite.projectile === 'rocket') {
+        drawRocket(ctx, len, w);
         ctx.restore();
         return;
     }

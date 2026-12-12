@@ -12,7 +12,7 @@ export const Slot = styled.button`
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 75px;
+    width: 64px;
     height: 35px;
     box-sizing: border-box;
     padding: 3px 5px;

@@ -12,7 +12,8 @@ export default class Bullet {
         this.lastY = fromY;
         this.angle = angle;
         this.weapon = weapon; //
-        this.damage = 2; //
+        // Player bullets get stronger while the damage bottle works.
+        this.damage = weapon.damage * (ownerType === UNIT_TYPE.USER ? game.getDamageMultiplier() : 1);
         this.radius = 5; //
         this.flyStep = (8 + game.gameSpeed) * (weapon.bulletSpeed || 1);
         this.currentDistance = 0; //
@@ -27,6 +28,14 @@ export default class Bullet {
     }
 
     move() {
+        this.fly();
+        // Rockets explode wherever they stop.
+        if (this.isDead && this.weapon.splash) {
+            game.explode(this.lastX, this.lastY, this.weapon.splash, this.damage / this.weapon.damage);
+        }
+    }
+
+    fly() {
         const angle = game.isUserControlBulletDirection && this.ownerType === UNIT_TYPE.USER ? game.user.angle : this.angle;
         this.lastX = this.lastX + Math.cos(angle) * this.flyStep;
         this.lastY = this.lastY + Math.sin(angle) * this.flyStep;
@@ -45,7 +54,7 @@ export default class Bullet {
 
         //For UNIT bullet check does it kick USER
         if (this.ownerType === UNIT_TYPE.UNIT && game.user.isBulletOn(this.lastX, this.lastY)) {
-            game.user.health -= this.weapon.damage;
+            game.user.health -= this.damage;
             this.isDead = true;
             //changeUserHealth();
         }
@@ -57,7 +66,7 @@ export default class Bullet {
                     return;
                 }
                 if (unit.isBulletOn(this.lastX, this.lastY)) {
-                    unit.health -= this.weapon.damage;
+                    unit.health -= this.damage;
                     unit.onHit?.();
                     if (!this.hasHit) {
                         this.hasHit = true;      // a bullet counts once for accuracy

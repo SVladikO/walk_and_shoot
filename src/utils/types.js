@@ -3,6 +3,9 @@ export const GUN_TYPE = {
     AK47: 'AK47',
     GUN: 'GUN',
     PLASMA: 'PLASMA',
+    SNIPER: 'SNIPER',
+    MACHINE_GUN: 'MACHINE_GUN',
+    ROCKET: 'ROCKET',
 }
 
 export const UNIT_TYPE = {
