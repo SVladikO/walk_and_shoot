@@ -1,6 +1,6 @@
 import {useDispatch, useSelector} from 'react-redux';
 
-import {Ammo, KeyHint, ModeSwitch, Slot, Wrapper} from './gun-list.style'
+import {Ammo, Damage, KeyHint, ModeSwitch, Slot, SlotColumn, Wrapper} from './gun-list.style'
 import {GUN_ICONS} from './gun-icons';
 
 import {game} from '../../utils/game';
@@ -16,6 +16,18 @@ const BulletsIcon = ({count}) => (
         ))}
     </svg>
 );
+
+/**
+ * Short damage label: "20", "14×5" for several bullets per shot, plus fire / freeze effects.
+ */
+function damageLabel(weapon) {
+    const bullets = weapon.shoot(0, () => ({})).length;
+    let label = bullets > 1 ? `${weapon.damage}×${bullets}` : `${weapon.damage}`;
+    if (weapon.burnTime) label += ' 🔥';
+    if (weapon.freezeTime) label += ` ❄${weapon.freezeTime / 1000}s`;
+    if (weapon.splash) label += ' 💥';
+    return label;
+}
 
 /**
  * Header switcher between single (one shot per click) and auto (hold to fire) mode.
@@ -57,23 +69,25 @@ export default function GunList({weaponType, bulletAmount, ownedGuns = [], level
                     + ` · heard ${weapon.soundDistance} (${Math.round(weapon.soundDistance / 3)} through walls)`;
 
                 return (
-                    <Slot
-                        key={weapon.type}
-                        $active={isActive}
-                        $locked={isLocked}
-                        disabled={isLocked}
-                        title={isLocked
-                            ? `${weapon.name}: kill a gangster with this gun and take it`
-                            : `${weapon.name} (key ${(index + 1) % 10}) · ${stats}`}
-                        onMouseDown={e => e.preventDefault()}
-                        onClick={() => game.setUserWeapon(weapon)}
-                    >
-                        <KeyHint>{isLocked ? '🔒' : (index + 1) % 10}</KeyHint>
-                        <Icon/>
-                        {isActive && (
-                            <Ammo $empty={bulletAmount <= 0}>{bulletAmount}/{weapon.reloadBulletAmount}</Ammo>
-                        )}
-                    </Slot>
+                    <SlotColumn key={weapon.type}>
+                        <Slot
+                            $active={isActive}
+                            $locked={isLocked}
+                            disabled={isLocked}
+                            title={isLocked
+                                ? `${weapon.name}: kill a gangster with this gun and take it`
+                                : `${weapon.name} (key ${(index + 1) % 10}) · ${stats}`}
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={() => game.setUserWeapon(weapon)}
+                        >
+                            <KeyHint>{isLocked ? '🔒' : (index + 1) % 10}</KeyHint>
+                            <Icon/>
+                            {isActive && (
+                                <Ammo $empty={bulletAmount <= 0}>{bulletAmount}/{weapon.reloadBulletAmount}</Ammo>
+                            )}
+                        </Slot>
+                        <Damage $locked={isLocked} title={`Damage: ${stats}`}>{damageLabel(weapon)}</Damage>
+                    </SlotColumn>
                 );
             })}
             <ShootModeSwitch/>

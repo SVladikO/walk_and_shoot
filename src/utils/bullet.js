@@ -70,6 +70,13 @@ export default class Bullet {
                 }
                 if (unit.isBulletOn(this.lastX, this.lastY)) {
                     unit.health -= this.damage;
+                    const now = performance.now();
+                    if (this.weapon.burnTime) {
+                        unit.burnUntil = now + this.weapon.burnTime;
+                    }
+                    if (this.weapon.freezeTime) {
+                        unit.frozenUntil = now + this.weapon.freezeTime;
+                    }
                     unit.onHit?.();
                     if (!this.hasHit) {
                         this.hasHit = true;      // a bullet counts once for accuracy

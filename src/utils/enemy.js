@@ -20,10 +20,11 @@ import {
     enemy_revolver,
     enemy_rocket,
     enemy_sniper,
+    enemy_ak47,
+    enemy_pistol,
+    enemy_plasma,
+    enemy_shotgun,
     weapon_gun1,
-    weapon_gun2,
-    weapon_gun3,
-    weapon_gun4,
 } from './gun';
 import {ENEMY_KIND, UNIT_TYPE} from './types';
 import {FOOTPRINT} from './footprints';
@@ -86,47 +87,47 @@ const ANIMAL = {
 
 export const ENEMY_KINDS = {
     [ENEMY_KIND.PISTOL]: {
-        ...GUNNER, label: 'Pistol gangster', weapon: weapon_gun1, health: 14, skin: 'gangster',
+        ...GUNNER, label: 'Pistol gangster', weapon: enemy_pistol, health: 40, skin: 'gangster',
         fireInterval: 900, range: 260,
     },
     [ENEMY_KIND.AK47]: {
-        ...GUNNER, label: 'AK gangster', weapon: weapon_gun2, health: 18, skin: 'raider',
+        ...GUNNER, label: 'AK gangster', weapon: enemy_ak47, health: 40, skin: 'raider',
         fireInterval: 1400, burst: 3, burstGap: 120, range: 330,
     },
     [ENEMY_KIND.SHOTGUN]: {
-        ...GUNNER, label: 'Shotgun gangster', weapon: weapon_gun3, health: 16, skin: 'gangster',
+        ...GUNNER, label: 'Shotgun gangster', weapon: enemy_shotgun, health: 40, skin: 'gangster',
         fireInterval: 1500, range: 170, chaseSpeed: 0.95,
     },
     [ENEMY_KIND.PLASMA]: {
-        ...GUNNER, label: 'Plasma gunner', weapon: weapon_gun4, health: 24, skin: 'trooper',
+        ...GUNNER, label: 'Plasma gunner', weapon: enemy_plasma, health: 40, skin: 'trooper',
         fireInterval: 1400, burst: 2, burstGap: 280, range: 320,
     },
     [ENEMY_KIND.REVOLVER]: {
-        ...GUNNER, label: 'Revolver gangster', weapon: enemy_revolver, health: 15, skin: 'gangster',
+        ...GUNNER, label: 'Revolver gangster', weapon: enemy_revolver, health: 40, skin: 'gangster',
         fireInterval: 1100, range: 280,
     },
     [ENEMY_KIND.FLAMER]: {
-        ...GUNNER, label: 'Flamer', weapon: enemy_flamethrower, health: 22, skin: 'trooper',
+        ...GUNNER, label: 'Flamer', weapon: enemy_flamethrower, health: 40, skin: 'trooper',
         fireInterval: 1000, burst: 8, burstGap: 60, range: 170, chaseSpeed: 0.9, onSpot: 'chase',
     },
     [ENEMY_KIND.ROCKETEER]: {
-        ...GUNNER, label: 'Rocketeer', weapon: enemy_rocket, health: 24, skin: 'trooper',
+        ...GUNNER, label: 'Rocketeer', weapon: enemy_rocket, health: 40, skin: 'trooper',
         fireInterval: 3000, range: 500, reaction: 600,
     },
     [ENEMY_KIND.LASER]: {
-        ...GUNNER, label: 'Laser trooper', weapon: enemy_laser, health: 28, skin: 'trooper',
+        ...GUNNER, label: 'Laser trooper', weapon: enemy_laser, health: 40, skin: 'trooper',
         fireInterval: 1500, range: 500, viewDistance: 520,
     },
     [ENEMY_KIND.MACHINE_GUN]: {
-        ...GUNNER, label: 'Heavy gunner', weapon: enemy_machine_gun, health: 26, skin: 'trooper',
+        ...GUNNER, label: 'Heavy gunner', weapon: enemy_machine_gun, health: 40, skin: 'trooper',
         fireInterval: 1600, burst: 6, burstGap: 90, range: 380, chaseSpeed: 0.6,
     },
     [ENEMY_KIND.SNIPER]: {
-        ...GUNNER, label: 'Sniper', weapon: enemy_sniper, health: 14, skin: 'raider',
+        ...GUNNER, label: 'Sniper', weapon: enemy_sniper, health: 40, skin: 'raider',
         viewDistance: 750, reaction: 700, fireInterval: 2600, range: 700, turnTime: 1.4,
     },
     [ENEMY_KIND.BOSS]: {
-        ...GUNNER, label: 'Gang boss', weapon: enemy_laser, health: 70, skin: 'trooper',
+        ...GUNNER, label: 'Gang boss', weapon: enemy_laser, health: 40, skin: 'trooper',
         fireInterval: 1100, burst: 2, burstGap: 250, range: 450, turnTime: 0.8, viewDistance: 520,
     },
     [ENEMY_KIND.TIGER]: {

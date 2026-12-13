@@ -965,6 +965,76 @@ export function drawBlockDamage(ctx, [x, y, w, h], damage, seed) {
     ctx.restore();
 }
 
+/**
+ * A burning unit: flickering flames on the body and smoke puffs rising.
+ * left: ms of burning left (the last 0.5s the fire fades).
+ */
+export function drawBurning(ctx, x, y, size, left, now) {
+    const fade = Math.min(1, left / 500);
+    ctx.save();
+    // smoke: puffs rising and growing, each on its own cycle
+    for (let i = 0; i < 5; i++) {
+        const t = ((now / 900) + i / 5) % 1;
+        const px = x + Math.sin(now / 300 + i * 1.7) * size * 0.25 + (i - 2) * size * 0.12;
+        const py = y - size * 0.4 - t * size * 1.6;
+        ctx.globalAlpha = fade * (1 - t) * 0.45;
+        ctx.fillStyle = '#4b4541';
+        ctx.beginPath();
+        ctx.arc(px, py, size * (0.18 + t * 0.32), 0, Math.PI * 2);
+        ctx.fill();
+    }
+    // flames
+    for (let i = 0; i < 6; i++) {
+        const fx = x + (i / 5 - 0.5) * size * 0.9;
+        const flicker = 0.6 + 0.4 * Math.sin(now / 60 + i * 2.3);
+        const fh = size * (0.45 + 0.35 * flicker);
+        const fy = y + size * 0.15;
+        const fw = size * 0.16;
+        [['#e0332b', 1], ['#f39a1e', 0.7], ['#ffe27a', 0.4]].forEach(([color, k]) => {
+            ctx.globalAlpha = fade * 0.9;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(fx - fw * k, fy);
+            ctx.quadraticCurveTo(fx - fw * k, fy - fh * k * 0.6, fx, fy - fh * k);
+            ctx.quadraticCurveTo(fx + fw * k, fy - fh * k * 0.6, fx + fw * k, fy);
+            ctx.closePath();
+            ctx.fill();
+        });
+    }
+    ctx.restore();
+}
+
+/**
+ * A frozen unit: icy shell over the body, crystals and a ring that shows the time left.
+ * part: 0..1 of the freeze time left.
+ */
+export function drawFrozen(ctx, x, y, size, part) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = '#bfe8ff';
+    ctx.beginPath();
+    ctx.arc(x, y, size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#e9f8ff';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 + 0.3;
+        const r0 = size * 0.55;
+        const r1 = size * 1.05;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
+        ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+        ctx.stroke();
+    }
+    ctx.strokeStyle = '#3aa8e0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, size + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part);
+    ctx.stroke();
+    ctx.restore();
+}
+
 const HIDDEN_COLOR = 'rgb(14, 9, 6)';
 const HIDDEN_ALPHA = 0.425;
 let hiddenMask = null;

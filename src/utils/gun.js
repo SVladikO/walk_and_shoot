@@ -9,7 +9,7 @@ export const weapon_gun1 = {
     reloadBulletAmount: 8,
     maxDistance: 1000,
     soundDistance: 350, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 2,
+    damage: 20,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun1_shoot.mp3',
@@ -29,7 +29,7 @@ export const weapon_gun2 = {
     reloadBulletAmount: 30,
     maxDistance: 1000,
     soundDistance: 550, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 3,
+    damage: 18,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun2_shoot.mp3',
@@ -64,7 +64,7 @@ export const weapon_gun3 = {
     reloadBulletAmount: 2,
     maxDistance: 450,
     soundDistance: 500, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 2.5,
+    damage: 14,   // for each pellet
     sound: {
         reload: './sound/gun3_recharge.mp3',
         shoot: './sound/gun3_shoot.mp3',
@@ -91,6 +91,7 @@ export const weapon_gun4 = {
     maxDistance: 900,
     soundDistance: 300, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 4,
+    freezeTime: 3000,  // a hit freezes the enemy for 3s: it can not move, turn or shoot
     bulletSpeed: 0.75, // plasma orbs fly a bit slower, so they are easy to see
     sound: {
         // no dedicated plasma sounds yet
@@ -112,7 +113,7 @@ export const weapon_sniper = {
     reloadBulletAmount: 5,
     maxDistance: 1600,
     soundDistance: 800, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 14,
+    damage: 33,
     bulletSpeed: 2,
     sound: {
         reload: './sound/gun3_recharge.mp3',
@@ -133,7 +134,7 @@ export const weapon_machine_gun = {
     reloadBulletAmount: 60,
     maxDistance: 800,
     soundDistance: 600, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 5,
+    damage: 22,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun2_shoot.mp3',
@@ -153,7 +154,7 @@ export const weapon_rocket = {
     reloadBulletAmount: 1,
     maxDistance: 750,
     soundDistance: 700, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 30,
+    damage: 100,
     bulletSpeed: 0.6,
     splash: {radius: 85, damage: 18, soundDistance: 800},  // explosion: full damage in the middle, half at the edge
     sound: {
@@ -175,7 +176,7 @@ export const weapon_revolver = {
     reloadBulletAmount: 6,
     maxDistance: 900,
     soundDistance: 450, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 5,
+    damage: 24,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun1_shoot.mp3',
@@ -195,7 +196,8 @@ export const weapon_flamethrower = {
     reloadBulletAmount: 90,
     maxDistance: 260,
     soundDistance: 200, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 1.5,
+    damage: 26,
+    burnTime: 1500,    // a hit sets the enemy on fire (fire + smoke) for 1.5s
     bulletSpeed: 0.8,
     sound: {
         reload: './sound/gun1_recharge.mp3',
@@ -216,7 +218,7 @@ export const weapon_laser = {
     reloadBulletAmount: 8,
     maxDistance: 1400,
     soundDistance: 250, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 20,
+    damage: 60,
     bulletSpeed: 3,
     sound: {
         reload: './sound/gun1_recharge.mp3',
@@ -230,9 +232,13 @@ export const weapon_laser = {
 
 // Weaker copies for enemies: the same guns (same type, so they drop the real one),
 // but tuned so a burst or a rocket does not kill the player at once.
+export const enemy_pistol = {...weapon_gun1, damage: 2};
+export const enemy_ak47 = {...weapon_gun2, damage: 3};
+export const enemy_shotgun = {...weapon_gun3, damage: 2.5};
+export const enemy_plasma = {...weapon_gun4, damage: 4, freezeTime: 0};
 export const enemy_revolver = {...weapon_revolver, damage: 3};
 export const enemy_machine_gun = {...weapon_machine_gun, damage: 2};
-export const enemy_flamethrower = {...weapon_flamethrower, damage: 0.3};
+export const enemy_flamethrower = {...weapon_flamethrower, damage: 0.3, burnTime: 0};
 export const enemy_sniper = {...weapon_sniper, damage: 9};
 export const enemy_rocket = {...weapon_rocket, damage: 10, splash: {radius: 85, damage: 8, soundDistance: 800}};
 

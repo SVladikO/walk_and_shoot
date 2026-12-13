@@ -1,8 +1,8 @@
 import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawBlockDamage, drawDroppedGun, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
-import {getWeaponByType, WEAPONS} from "./gun";
+import {drawArena, drawBlockDamage, drawBurning, drawDroppedGun, drawFrozen, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {getWeaponByType, weapon_gun4, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
 import {createMissionEnemies, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
@@ -34,6 +34,7 @@ import {
 } from "./explosives";
 
 const distanceFromBorder = 70;
+const PLASMA_FREEZE_TIME = weapon_gun4.freezeTime;
 const BLOCK_HEALTH = 10;   // bullet hits a wall takes before it falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
@@ -597,6 +598,7 @@ class Game {
         this.updateExplosives(now);
 
         this.enemies.forEach(enemy => {
+            if (enemy.frozenUntil > now) return;   // frozen by plasma: no moving, turning or shooting
             if (enemy.ai) {
                 enemy.update(dt, now);
             } else {
@@ -639,6 +641,15 @@ class Game {
 
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
+        visibleEnemies.forEach(enemy => {
+            const size = enemy.config?.hitRadius || 20;
+            if (enemy.frozenUntil > now) {
+                drawFrozen(this.ctx, enemy.x, enemy.y, size + 4, (enemy.frozenUntil - now) / PLASMA_FREEZE_TIME);
+            }
+            if (enemy.burnUntil > now) {
+                drawBurning(this.ctx, enemy.x, enemy.y, size * 1.6, enemy.burnUntil - now, now);
+            }
+        });
         if (!this.user.isDead()) {
             drawWeaponRange(this.ctx, this.user.x, this.user.y, this.user.angle, this.user.weapon);
             drawDamageBoost(this.ctx, this.user, this.damageBoostUntil - this.elapsed, now);
@@ -765,6 +776,7 @@ class Game {
         const intervalId = setInterval(() => {
             this.enemies
                 .filter(enemy => !enemy.ai)   // mission enemies shoot on their own
+                .filter(enemy => !(enemy.frozenUntil > performance.now()))
                 .filter(enemy => isUnutVisiable(enemy, this))
                 .forEach(enemy => game.inPlay && enemy.shootSingle())
         }, 1000)

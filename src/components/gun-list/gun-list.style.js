@@ -3,7 +3,31 @@ import {colors, displayFont} from '../../utils/theme';
 
 export const Wrapper = styled.div`
     display: flex;
+    align-items: flex-start;
     gap: 4px;
+`;
+
+/** A gun slot with its damage label under it. */
+export const SlotColumn = styled.div`
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+`;
+
+export const Damage = styled.span`
+    ${displayFont};
+    min-width: 54px;
+    box-sizing: border-box;
+    padding: 2px 3px;
+    font-size: 10px;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    color: ${colors.cream};
+    background: ${colors.bgDark};
+    border-radius: 4px;
+    opacity: ${p => p.$locked ? 0.5 : 0.9};
 `;
 
 export const Slot = styled.button`
