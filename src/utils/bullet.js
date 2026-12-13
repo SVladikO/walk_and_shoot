@@ -50,6 +50,9 @@ export default class Bullet {
         const _isOutY = isOutOfRange(this.lastY, 0, game.worldHeight)
 
         this.isKickedBox = _isOnBlock;
+        if (_isOnBlock) {
+            game.hitBlock(this.lastX, this.lastY, style.bullet.radius);
+        }
         this.isDead = _isOnBlock || _isOutOfX || _isOutY;
 
         //For UNIT bullet check does it kick USER

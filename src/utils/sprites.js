@@ -922,8 +922,51 @@ export function drawHearingArea(ctx, x, y, angle, fov, radius) {
     ctx.restore();
 }
 
+/**
+ * Cracks and a small health bar on a damaged wall. damage: 0..1.
+ */
+export function drawBlockDamage(ctx, [x, y, w, h], damage, seed) {
+    const rnd = seeded(seed * 7919 + 101);
+    const cracks = Math.ceil(damage * 6);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < cracks; i++) {
+        // from a random point on the edge toward the middle, zigzag
+        const side = Math.floor(rnd() * 4);
+        const t = 0.15 + rnd() * 0.7;
+        let px = [x + w * t, x + w, x + w * t, x][side];
+        let py = [y, y + h * t, y + h, y + h * t][side];
+        const tx = x + w * (0.3 + rnd() * 0.4);
+        const ty = y + h * (0.3 + rnd() * 0.4);
+        const steps = 3 + Math.floor(rnd() * 2);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        for (let s = 1; s <= steps; s++) {
+            const k = s / steps * (0.5 + damage * 0.5);
+            px = px + (tx - px) * k + (rnd() - 0.5) * w * 0.15;
+            py = py + (ty - py) * k + (rnd() - 0.5) * h * 0.15;
+            ctx.lineTo(px, py);
+        }
+        ctx.lineWidth = 1 + damage * 1.5;
+        ctx.strokeStyle = `rgba(30, 18, 10, ${0.45 + damage * 0.4})`;
+        ctx.stroke();
+    }
+
+    const barW = Math.min(w - 8, 44);
+    const barX = x + (w - barW) / 2;
+    const barY = y + 4;
+    ctx.fillStyle = '#2b2522';
+    ctx.fillRect(barX - 1, barY - 1, barW + 2, 6);
+    ctx.fillStyle = '#4a403b';
+    ctx.fillRect(barX, barY, barW, 4);
+    ctx.fillStyle = '#e6a23c';
+    ctx.fillRect(barX, barY, barW * (1 - damage), 4);
+    ctx.restore();
+}
+
 const HIDDEN_COLOR = 'rgb(14, 9, 6)';
-const HIDDEN_ALPHA = 0.85;
+const HIDDEN_ALPHA = 0.425;
 let hiddenMask = null;
 
 /** Add to the path the shadow quads every wall casts away from (x, y), all with the same winding. */
@@ -1233,7 +1276,7 @@ function drawBlocks(ctx, blocks, theme = 'desert') {
     blocks.forEach(([x, y, w, h], i) => {
         const showSide = !hasBelow([x, y, w, h]);
         const topH = showSide ? h - depth : h;
-        const rnd = seeded(Math.round(x * 31 + y * 17) + i);
+        const rnd = seeded(Math.round(x * 31 + y * 17));   // by position: the same look after a wall is destroyed
 
         if (showSide) {
             roundRect(ctx, x, y + topH - 4, w, depth + 4, 5);

@@ -39,6 +39,39 @@ export function createGrid({blockIds, cols = 16, rows = 8, stepX, stepY, fromX, 
             }
             return false;
         },
+        /** Wall rectangle [x, y, width, height] of a cell. */
+        rectOf(index) {
+            return [fromX + (index % GRID_COLS) * stepX, fromY + Math.floor(index / GRID_COLS) * stepY, stepX, stepY];
+        },
+
+        /** The wall cell hit at (x, y) with the given radius: the cell under the point, else the nearest one. */
+        blockAt(x, y, radius = 0) {
+            const under = grid.cellOf(x, y);
+            if (blocked.has(under)) return under;
+            let best = -1;
+            let bestDistance = Infinity;
+            const c0 = Math.floor((x - radius - fromX) / stepX), c1 = Math.floor((x + radius - fromX) / stepX);
+            const r0 = Math.floor((y - radius - fromY) / stepY), r1 = Math.floor((y + radius - fromY) / stepY);
+            for (let r = Math.max(0, r0); r <= Math.min(GRID_ROWS - 1, r1); r++) {
+                for (let c = Math.max(0, c0); c <= Math.min(GRID_COLS - 1, c1); c++) {
+                    const index = r * GRID_COLS + c;
+                    if (!blocked.has(index)) continue;
+                    const {x: cx, y: cy} = grid.center(index);
+                    const distance = Math.hypot(cx - x, cy - y);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = index;
+                    }
+                }
+            }
+            return best;
+        },
+
+        /** A destroyed wall: the cell becomes free ground. */
+        removeBlock(index) {
+            blocked.delete(index);
+        },
+
         isFree: index => index >= 0 && index < GRID_COLS * GRID_ROWS && !blocked.has(index),
 
         cellOf(x, y) {

@@ -1,7 +1,7 @@
 import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawDroppedGun, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {drawArena, drawBlockDamage, drawDroppedGun, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
@@ -34,6 +34,7 @@ import {
 } from "./explosives";
 
 const distanceFromBorder = 70;
+const BLOCK_HEALTH = 10;   // bullet hits a wall takes before it falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
 export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.8};
@@ -175,6 +176,8 @@ class Game {
         this.flyBullets = [];
         this.rectangles = this.grid.getBlockRects();
         this.rectanglesForActiveBoard = this.rectangles;
+        this.blockHits = new Map();     // wall cell index -> bullet hits taken
+        this.staticDecals = [];         // bodies and scorch marks, drawn again when the map is redrawn
 
         this.bottles = createBottles(level, this.grid);
         this.damageBoostUntil = 0;      // in play time (this.elapsed)
@@ -222,6 +225,24 @@ class Game {
         }
 
         this.onSetIsUserDead(false)
+    }
+
+    /** A bullet hit a wall at (x, y). After BLOCK_HEALTH hits the wall is gone. */
+    hitBlock(x, y, radius) {
+        if (!this.grid || !this.blockHits) return;
+        const index = this.grid.blockAt(x, y, radius);
+        if (index < 0) return;
+        const hits = (this.blockHits.get(index) || 0) + 1;
+        if (hits < BLOCK_HEALTH) {
+            this.blockHits.set(index, hits);
+            return;
+        }
+        this.blockHits.delete(index);
+        this.grid.removeBlock(index);
+        this.rectangles = this.grid.getBlockRects();
+        this.rectanglesForActiveBoard = this.rectangles;
+        this.prepareStaticBoard();
+        this.staticDecals.forEach(draw => draw(this.static_ctx));
     }
 
     prepareStaticBoard() {
@@ -519,6 +540,7 @@ class Game {
     explode(x, y, {radius, damage, soundDistance = 800, selfDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
         this.explosions.push({x, y, radius, startedAt: performance.now()});
         drawScorch(this.static_ctx, x, y, radius);
+        this.staticDecals.push(ctx => drawScorch(ctx, x, y, radius));
         // Own grenades and mines hurt the player too (selfDamage share).
         if (ownerType === UNIT_TYPE.USER && selfDamage > 0 && !this.user.isDead()) {
             const distance = Math.hypot(this.user.x - x, this.user.y - y);
@@ -586,6 +608,7 @@ class Game {
         this.enemies.forEach(enemy => {
             if (!enemy.isDead()) return;
             enemy.render(this.user.x, this.user.y, this.static_ctx);
+            this.staticDecals.push(ctx => enemy.render(this.user.x, this.user.y, ctx));
             this.bodies.push({x: enemy.x, y: enemy.y});
             if (this.level.isMission) this.dropGun(enemy);
             this.stats.kills += 1;
@@ -599,6 +622,12 @@ class Game {
         this.enemies.forEach(enemy => this.footprints.track(enemy, now));
         this.footprints.track(this.user, now);
         this.footprints.draw(this.ctx, now);
+        this.blockHits.forEach((hits, index) => {
+            const rect = this.grid.rectOf(index);
+            if (this.isOnScreen(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)) {
+                drawBlockDamage(this.ctx, rect, hits / BLOCK_HEALTH, index);
+            }
+        });
         drawBottles(this.ctx, this.bottles, this.user, now);
         this.mines.forEach(mine => drawMine(this.ctx, mine, now));
         this.droppedGuns.forEach(gun =>
