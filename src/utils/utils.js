@@ -156,6 +156,58 @@ export function isUnutVisiable(unit, game) {
  * Is the straight line between two points free of blocks?
  * With `radius` it checks a corridor wide enough for a body of that radius.
  */
+/** Does the segment cross the inside of the rectangle [x, y, w, h]? (Liang-Barsky clipping) */
+function segmentHitsRect(x0, y0, x1, y1, [rx, ry, w, h]) {
+    const inset = 0.5;   // touching an edge or a corner does not block
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    let t0 = 0;
+    let t1 = 1;
+    const checks = [
+        [-dx, x0 - (rx + inset)],
+        [dx, (rx + w - inset) - x0],
+        [-dy, y0 - (ry + inset)],
+        [dy, (ry + h - inset) - y0],
+    ];
+    for (const [p, q] of checks) {
+        if (p === 0) {
+            if (q < 0) return false;
+        } else {
+            const t = q / p;
+            if (p < 0) {
+                if (t > t1) return false;
+                if (t > t0) t0 = t;
+            } else {
+                if (t < t0) return false;
+                if (t < t1) t1 = t;
+            }
+        }
+    }
+    return t0 < t1;
+}
+
+/**
+ * Can a viewer at (x, y) see at least a part of the block? Points along the block edges
+ * that face the viewer are checked against all other blocks.
+ */
+export function isBlockSeen(x, y, block, blocks, isPointInView = () => true) {
+    const [bx, by, w, h] = block;
+    const SAMPLES = 6;
+    const points = [];
+    const addEdge = (ax, ay, cx, cy) => {
+        for (let i = 0; i <= SAMPLES; i++) {
+            const t = i / SAMPLES;
+            points.push([ax + (cx - ax) * t, ay + (cy - ay) * t]);
+        }
+    };
+    if (y < by) addEdge(bx, by, bx + w, by);
+    if (y > by + h) addEdge(bx, by + h, bx + w, by + h);
+    if (x < bx) addEdge(bx, by, bx, by + h);
+    if (x > bx + w) addEdge(bx + w, by, bx + w, by + h);
+    return points.some(([px, py]) => isPointInView(px, py) &&
+        !blocks.some(other => other !== block && segmentHitsRect(x, y, px, py, other)));
+}
+
 export function isLineClear(fromX, fromY, toX, toY, radius = 1) {
     const distance = getDistance(fromX, toX, fromY, toY);
     const steps = Math.ceil(distance / 4);

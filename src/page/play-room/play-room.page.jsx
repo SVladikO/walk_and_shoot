@@ -12,6 +12,7 @@ import {
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
+    setIsSeeBehindBlocks,
     setShootVolume,
     selectMissionLevel,
     recordMissionAttempt,
@@ -91,6 +92,7 @@ const PlayRoomPage = () => {
         isUserControlBulletDirection,
         isBigBulletsImageEnabled,
         isVisibleAllEnemy,
+        isSeeBehindBlocks,
         isAutoShoot,
     } = useSelector(state => state.app);
 
@@ -130,6 +132,7 @@ const PlayRoomPage = () => {
             isUserControlBulletDirection,
             isBigBulletsImageEnabled,
             isVisibleAllEnemy,
+            isSeeBehindBlocks,
             isAutoShoot,
         });
         play(level);
@@ -362,7 +365,8 @@ const Settings = () => {
         isBulletFlyLimited,
         isUserControlBulletDirection,
         isBigBulletsImageEnabled,
-        isVisibleAllEnemy
+        isVisibleAllEnemy,
+        isSeeBehindBlocks,
     } = useSelector(state => state.app);
     const dispatch = useDispatch();
 
@@ -374,6 +378,7 @@ const Settings = () => {
     const onSwitchIsUserControlBulletDirection = () => dispatch(setIspUserControlBulletDirection(!isUserControlBulletDirection))
     const onSwitchBigBulletImage = () => dispatch(setIsBigBulletsImageEnabled(!isBigBulletsImageEnabled))
     const onChangeAllEnemyVisible = () => dispatch(setIsVisibleAllEnemy(!isVisibleAllEnemy))
+    const onChangeSeeBehindBlocks = () => dispatch(setIsSeeBehindBlocks(!isSeeBehindBlocks))
 
     return (
         <Overlay>
@@ -398,6 +403,7 @@ const Settings = () => {
                               onClick={onSwitchIsUserControlBulletDirection}/>
                 <SettingsItem is={isBigBulletsImageEnabled} label="Big bullets" onClick={onSwitchBigBulletImage}/>
                 <SettingsItem is={isVisibleAllEnemy} label="All enemies visible" onClick={onChangeAllEnemyVisible}/>
+                <SettingsItem is={isSeeBehindBlocks} label="See behind blocks" onClick={onChangeSeeBehindBlocks}/>
                 <MoreLessWrapper>
                     Game speed
                     <div>

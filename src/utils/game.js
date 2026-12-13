@@ -1,11 +1,11 @@
-import {isUnutVisiable, showGameOver,} from "./utils";
+import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawDroppedGun, drawExplosion, drawPlayerViewCone, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {drawArena, drawDroppedGun, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
-import {createMissionEnemies, VIEW_ANGLE} from "./enemy";
+import {createMissionEnemies, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
 import {Footprints} from "./footprints";
 import {
     BOTTLE,
@@ -34,7 +34,6 @@ import {
 } from "./explosives";
 
 const distanceFromBorder = 70;
-const USER_FEEL_DISTANCE = 55;   // px - the player notices an enemy this close in any direction
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
 export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.8};
@@ -64,6 +63,7 @@ class Game {
              isUserControlBulletDirection,
              isBigBulletsImageEnabled,
              isVisibleAllEnemy,
+             isSeeBehindBlocks = true,
              isAutoShoot,
          }) {
         this.onSetIsUserDead = onSetIsUserDead;
@@ -73,6 +73,7 @@ class Game {
         this.isUserControlBulletDirection = isUserControlBulletDirection;
         this.isBigBulletsImageEnabled = isBigBulletsImageEnabled;
         this.isVisibleAllEnemy = isVisibleAllEnemy;
+        this.isSeeBehindBlocks = isSeeBehindBlocks;
         this.isAutoShoot = !!isAutoShoot;
 
         ////// BORD RELATED \\\\\\\
@@ -278,17 +279,65 @@ class Game {
     }
 
     /** Is a world point on the screen (with a margin)? */
-    /** The player sees an enemy only inside the view cone (or very close) and not through walls. */
-    isInUserView(enemy) {
+    /**
+     * The player sees an enemy inside the view cone, or hears its steps close behind the back.
+     * Never through walls.
+     */
+    isInUserView(enemy, now) {
         const user = this.user;
         const dx = enemy.x - user.x;
         const dy = enemy.y - user.y;
-        if (Math.hypot(dx, dy) > USER_FEEL_DISTANCE) {
-            let diff = Math.atan2(dy, dx) - user.angle;
-            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-            if (Math.abs(diff) > VIEW_ANGLE / 2) return false;
-        }
+        let diff = Math.atan2(dy, dx) - user.angle;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        const inCone = Math.abs(diff) <= VIEW_ANGLE / 2;
+        const hearsSteps = Math.hypot(dx, dy) <= HEAR_STEPS_DISTANCE && isStepping(enemy, now);
+        if (!inCone && !hearsSteps) return false;
         return isUnutVisiable(enemy, this);
+    }
+
+    /**
+     * Shade all the player can not see with one color: outside the view cone and,
+     * when "See behind blocks" is off, behind walls. A wall seen even in part is shown whole.
+     */
+    renderHiddenArea(visibleEnemies) {
+        const user = this.user;
+        const far = Math.hypot(this.worldWidth || this.boardWidth, this.worldHeight || this.boardHeigh);
+        let shadowBlocks = null;
+        let seenBlocks = [];
+        if (!this.isSeeBehindBlocks) {
+            const margin = 120;
+            shadowBlocks = this.rectanglesForActiveBoard.filter(([x, y, w, h]) =>
+                x + w > this.camX - margin && x < this.camX + this.viewWidth + margin
+                && y + h > this.camY - margin && y < this.camY + this.viewHeight + margin);
+            const isPointInView = (px, py) => {
+                let diff = Math.atan2(py - user.y, px - user.x) - user.angle;
+                diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+                return Math.abs(diff) <= VIEW_ANGLE / 2;
+            };
+            seenBlocks = shadowBlocks.filter(block => isBlockSeen(user.x, user.y, block, shadowBlocks, isPointInView));
+        }
+        drawHiddenArea(this.ctx, {
+            x: user.x,
+            y: user.y,
+            angle: user.angle,
+            fov: VIEW_ANGLE,
+            far,
+            shadowBlocks,
+            seenBlocks,
+            holes: [
+                {x: user.x, y: user.y, radius: 34},
+                ...visibleEnemies.map(enemy => ({x: enemy.x, y: enemy.y, radius: (enemy.config?.hitRadius || 20) + 14})),
+            ],
+        });
+    }
+
+    /** Remember when a unit last moved: walking units make step sounds. */
+    trackSteps(unit, now) {
+        if (unit.stepX !== undefined && (unit.x !== unit.stepX || unit.y !== unit.stepY)) {
+            unit.lastStepAt = now;
+        }
+        unit.stepX = unit.x;
+        unit.stepY = unit.y;
     }
 
     isOnScreen(x, y, margin = 120) {
@@ -545,6 +594,8 @@ class Game {
         // Delete dead enemies from array
         this.enemies = this.enemies.filter(enemy => !enemy.isDead());
 
+        this.enemies.forEach(enemy => this.trackSteps(enemy, now));
+        this.trackSteps(this.user, now);
         this.enemies.forEach(enemy => this.footprints.track(enemy, now));
         this.footprints.track(this.user, now);
         this.footprints.draw(this.ctx, now);
@@ -555,13 +606,9 @@ class Game {
 
         const visibleEnemies = this.enemies
             .filter(enemy => this.isOnScreen(enemy.x, enemy.y))
-            .filter(enemy => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(enemy));
+            .filter(enemy => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(enemy, now));
 
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
-        if (!this.user.isDead()) {
-            drawPlayerViewCone(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE,
-                this.worldWidth || this.boardWidth, this.worldHeight || this.boardHeigh);
-        }
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
         if (!this.user.isDead()) {
             drawWeaponRange(this.ctx, this.user.x, this.user.y, this.user.angle, this.user.weapon);
@@ -574,10 +621,14 @@ class Game {
                     {text: `+${this.gunPickup.name.toUpperCase()}`, textColor: '#f6e9cf'});
             }
         }
-        this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
-
         this.flyBullets.forEach(bullet => bullet.render());
         this.grenades.forEach(grenade => drawGrenade(this.ctx, grenade, now));
+
+        if (!this.user.isDead()) {
+            this.renderHiddenArea(visibleEnemies);
+            drawHearingArea(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, HEAR_STEPS_DISTANCE);
+        }
+        this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
         this.soundWaves = this.soundWaves.filter(wave => now - wave.startedAt < 700);
         this.soundWaves.forEach(wave => drawSoundWave(this.ctx, wave.x, wave.y, wave.radius, (now - wave.startedAt) / 700));

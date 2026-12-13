@@ -900,29 +900,127 @@ export function drawVisionCone(ctx, x, y, angle, fov, distance, isAlert) {
 }
 
 /**
- * Player's field of view: everything outside the cone in front of the face is shaded,
- * the cone edges are marked with dashed lines.
+ * Area behind the back (outside the view cone) where steps are heard:
+ * a faint sector with a dashed edge.
  */
-export function drawPlayerViewCone(ctx, x, y, angle, fov, worldWidth, worldHeight) {
-    const radius = Math.hypot(worldWidth, worldHeight);
-    const from = angle - fov / 2;
-    const to = angle + fov / 2;
+export function drawHearingArea(ctx, x, y, angle, fov, radius) {
+    const from = angle + fov / 2;
+    const to = angle - fov / 2 + Math.PI * 2;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-radius, -radius, radius * 3, radius * 3);
     ctx.moveTo(x, y);
     ctx.arc(x, y, radius, from, to);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(20, 12, 8, 0.38)';
-    ctx.fill('evenodd');
+    ctx.fillStyle = 'rgba(31, 142, 160, 0.14)';
+    ctx.fill();
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(31, 142, 160, 0.6)';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, from, to);
+    ctx.stroke();
+    ctx.restore();
+}
 
+const HIDDEN_COLOR = 'rgb(14, 9, 6)';
+const HIDDEN_ALPHA = 0.85;
+let hiddenMask = null;
+
+/** Add to the path the shadow quads every wall casts away from (x, y), all with the same winding. */
+function traceBlockShadows(ctx, x, y, blocks, far) {
+    const project = (px, py) => {
+        const dx = px - x;
+        const dy = py - y;
+        const length = Math.hypot(dx, dy) || 1;
+        return [px + dx / length * far, py + dy / length * far];
+    };
+    blocks.forEach(([bx, by, w, h]) => {
+        // corners clockwise; each edge with its outward normal
+        const edges = [
+            [[bx, by], [bx + w, by], 0, -1],
+            [[bx + w, by], [bx + w, by + h], 1, 0],
+            [[bx + w, by + h], [bx, by + h], 0, 1],
+            [[bx, by + h], [bx, by], -1, 0],
+        ];
+        edges.forEach(([a, b, nx, ny]) => {
+            // only edges facing away from the viewer cast a shadow
+            if ((x - a[0]) * nx + (y - a[1]) * ny > 0) return;
+            let quad = [a, b, project(...b), project(...a)];
+            const area = quad.reduce((sum, p, i) => {
+                const q = quad[(i + 1) % 4];
+                return sum + p[0] * q[1] - q[0] * p[1];
+            }, 0);
+            if (area < 0) quad = quad.reverse();
+            ctx.moveTo(...quad[0]);
+            quad.slice(1).forEach(p => ctx.lineTo(...p));
+            ctx.closePath();
+        });
+    });
+}
+
+/**
+ * Everything the player can not see, shaded with ONE color: outside the view cone and
+ * (optionally) behind walls. The areas are merged in a mask first, so where they overlap
+ * it is not darker.
+ *
+ * shadowBlocks - walls that cast shadows (null: walls hide nothing),
+ * seenBlocks   - walls shown whole (seen at least in part),
+ * holes        - [{x, y, radius}] spots kept clear (units the player sees or hears).
+ */
+export function drawHiddenArea(ctx, {x, y, angle, fov, far, shadowBlocks = null, seenBlocks = [], holes = []}) {
+    const {width, height} = ctx.canvas;
+    if (!hiddenMask) hiddenMask = document.createElement('canvas');
+    if (hiddenMask.width !== width || hiddenMask.height !== height) {
+        hiddenMask.width = width;
+        hiddenMask.height = height;
+    }
+    const m = hiddenMask.getContext('2d');
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    m.globalCompositeOperation = 'source-over';
+    m.clearRect(0, 0, width, height);
+    m.setTransform(ctx.getTransform());
+    m.fillStyle = HIDDEN_COLOR;
+
+    // outside the view cone
+    m.beginPath();
+    m.rect(-far, -far, far * 3, far * 3);
+    m.moveTo(x, y);
+    m.arc(x, y, far, angle - fov / 2, angle + fov / 2);
+    m.closePath();
+    m.fill('evenodd');
+
+    // behind walls
+    if (shadowBlocks) {
+        m.beginPath();
+        traceBlockShadows(m, x, y, shadowBlocks, far);
+        m.fill('nonzero');
+    }
+
+    // clear spots: whole seen walls and seen units
+    m.globalCompositeOperation = 'destination-out';
+    m.beginPath();
+    seenBlocks.forEach(([bx, by, w, h]) => m.rect(bx - 2, by - 2, w + 4, h + 4));
+    holes.forEach(hole => {
+        m.moveTo(hole.x + hole.radius, hole.y);
+        m.arc(hole.x, hole.y, hole.radius, 0, Math.PI * 2);
+    });
+    m.fill();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = HIDDEN_ALPHA;
+    ctx.drawImage(hiddenMask, 0, 0);
+    ctx.restore();
+
+    // edges of the view cone
+    ctx.save();
     ctx.setLineDash([8, 8]);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = 'rgba(255, 246, 220, 0.45)';
     ctx.beginPath();
-    [from, to].forEach(a => {
+    [angle - fov / 2, angle + fov / 2].forEach(a => {
         ctx.moveTo(x + Math.cos(a) * 24, y + Math.sin(a) * 24);
-        ctx.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
+        ctx.lineTo(x + Math.cos(a) * far, y + Math.sin(a) * far);
     });
     ctx.stroke();
     ctx.restore();

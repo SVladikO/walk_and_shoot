@@ -17,6 +17,7 @@ const defaultState = {
     isUserControlBulletDirection: false,
     isBigBulletsImageEnabled: false,
     isVisibleAllEnemy: false,
+    isSeeBehindBlocks: true,   // false: everything behind walls is hidden in shadow
     isAutoShoot: false,
     levels,
     playMode: PLAY_MODE.CLASSIC,
@@ -131,6 +132,10 @@ const appSlice = createSlice({
             state.isVisibleAllEnemy = payload;
             game.isVisibleAllEnemy = payload;
         },
+        setIsSeeBehindBlocks: (state, {payload}) => {
+            state.isSeeBehindBlocks = payload;
+            game.isSeeBehindBlocks = payload;
+        },
         setIsAutoShoot: (state, {payload}) => {
             state.isAutoShoot = payload;
             game.isAutoShoot = payload;
@@ -160,6 +165,7 @@ export const {
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
+    setIsSeeBehindBlocks,
     setIsAutoShoot,
 } = appSlice.actions;
 

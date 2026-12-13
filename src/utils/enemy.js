@@ -31,7 +31,7 @@ import {game} from './game';
 import {isLineClear, isOnBlock} from './utils';
 import {WALL_SOUND_FACTOR} from './gun';
 import {style} from './settings';
-import {drawAlertMarker, drawDeadUnit, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
+import {drawAlertMarker, drawDeadUnit, drawHearingArea, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
 import {drawAnimal, drawDeadAnimal} from './animal-sprites';
 
 const deg = d => d * Math.PI / 180;
@@ -46,12 +46,18 @@ const MEMORY_TIME = 3500;        // ms an alerted enemy keeps hunting after losi
 const SUSPICIOUS_TIME = 3000;    // ms it looks at a noise before calming down
 const INVESTIGATE_TIME = 20000;  // ms max to walk to a dead body
 const BODY_REACHED = 30;         // px - close enough to the body
-const FEEL_DISTANCE = 55;        // sees you at this distance in any direction
 const AIM_TOLERANCE = 0.12;      // rad - shoots only when the gun points at you
 const RUN_TOLERANCE = 1.0;       // rad - runs only when roughly facing the way
 const PATH_REFRESH = 250;        // ms between path recalculations
 const BODY_RADIUS = style.user.dorRadius;
 export const VIEW_ANGLE = deg(130); // field of view in front of the face - the same for everyone
+export const HEAR_STEPS_DISTANCE = 20; // px - steps behind the back (out of the view cone) are heard this close
+const STEP_SOUND_TIME = 150;           // ms - a unit that moved this recently makes step sounds
+
+/** Is the unit walking right now (its steps can be heard)? */
+export function isStepping(unit, now) {
+    return unit.lastStepAt !== undefined && now - unit.lastStepAt < STEP_SOUND_TIME;
+}
 
 const GUNNER = {
     isAnimal: false,
@@ -285,10 +291,10 @@ export class Enemy extends Unit {
         if (!this.provoked || user.isDead()) {
             return false;
         }
-        if (distance > FEEL_DISTANCE) {
-            if (distance > this.config.viewDistance) return false;
-            if (Math.abs(angleDiff(this.angle, angleToUser)) > this.config.fov / 2) return false;
-        }
+        const inCone = distance <= this.config.viewDistance
+            && Math.abs(angleDiff(this.angle, angleToUser)) <= this.config.fov / 2;
+        const hearsSteps = distance <= HEAR_STEPS_DISTANCE && isStepping(user, performance.now());
+        if (!inCone && !hearsSteps) return false;
         return isLineClear(this.x, this.y, user.x, user.y);
     }
 
@@ -549,6 +555,7 @@ export class Enemy extends Unit {
         }
         drawVisionCone(ctx, this.x, this.y, this.angle, this.config.fov, this.config.viewDistance,
             this.state === ENEMY_STATE.ALERT);
+        drawHearingArea(ctx, this.x, this.y, this.angle, this.config.fov, HEAR_STEPS_DISTANCE);
     }
 
     renderBars(ctx) {
