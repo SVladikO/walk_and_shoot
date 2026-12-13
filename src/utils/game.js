@@ -35,7 +35,7 @@ import {
 
 const distanceFromBorder = 70;
 const PLASMA_FREEZE_TIME = weapon_gun4.freezeTime;
-const BLOCK_HEALTH = 10;   // bullet hits a wall takes before it falls apart
+const BLOCK_HEALTH = 120;  // wall health: every bullet takes its damage, at 0 the wall falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
 export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.8};
@@ -177,7 +177,7 @@ class Game {
         this.flyBullets = [];
         this.rectangles = this.grid.getBlockRects();
         this.rectanglesForActiveBoard = this.rectangles;
-        this.blockHits = new Map();     // wall cell index -> bullet hits taken
+        this.blockHits = new Map();     // wall cell index -> damage taken
         this.staticDecals = [];         // bodies and scorch marks, drawn again when the map is redrawn
 
         this.bottles = createBottles(level, this.grid);
@@ -228,12 +228,12 @@ class Game {
         this.onSetIsUserDead(false)
     }
 
-    /** A bullet hit a wall at (x, y). After BLOCK_HEALTH hits the wall is gone. */
-    hitBlock(x, y, radius) {
+    /** A bullet hit a wall at (x, y) and takes `damage` of its health. At BLOCK_HEALTH damage the wall is gone. */
+    hitBlock(x, y, radius, damage) {
         if (!this.grid || !this.blockHits) return;
         const index = this.grid.blockAt(x, y, radius);
         if (index < 0) return;
-        const hits = (this.blockHits.get(index) || 0) + 1;
+        const hits = (this.blockHits.get(index) || 0) + damage;
         if (hits < BLOCK_HEALTH) {
             this.blockHits.set(index, hits);
             return;
@@ -627,7 +627,7 @@ class Game {
         this.blockHits.forEach((hits, index) => {
             const rect = this.grid.rectOf(index);
             if (this.isOnScreen(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)) {
-                drawBlockDamage(this.ctx, rect, hits / BLOCK_HEALTH, index);
+                drawBlockDamage(this.ctx, rect, Math.min(1, hits / BLOCK_HEALTH), index);
             }
         });
         drawBottles(this.ctx, this.bottles, this.user, now);

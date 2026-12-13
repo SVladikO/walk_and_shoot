@@ -51,7 +51,7 @@ export default class Bullet {
 
         this.isKickedBox = _isOnBlock;
         if (_isOnBlock) {
-            game.hitBlock(this.lastX, this.lastY, style.bullet.radius);
+            game.hitBlock(this.lastX, this.lastY, style.bullet.radius, this.damage);
         }
         this.isDead = _isOnBlock || _isOutOfX || _isOutY;
 

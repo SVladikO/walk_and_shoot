@@ -363,7 +363,7 @@ export const MISSIONS = [
         title: 'Stop the Gangsters',
         tagline: 'Tigers, bears, elephants and armed gangs. Sneak, shoot, survive.',
         theme: THEME.DESERT,
-        userHealth: 30,
+        userHealth: 80,
         levels: DESERT_LEVELS,
     },
     {
@@ -371,7 +371,7 @@ export const MISSIONS = [
         title: 'Frozen North',
         tagline: 'Snow leopards, polar bears and mammoths. The gang hides in the cold.',
         theme: THEME.SNOW,
-        userHealth: 30,
+        userHealth: 80,
         levels: SNOW_LEVELS,
     },
 ];
