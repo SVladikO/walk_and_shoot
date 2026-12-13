@@ -11,6 +11,7 @@ export const URL = {
     MENU: '/',
     EDIT_LEVEL: '/edit',
     MISSION: '/mission/:missionId',
+    RANGE: '/range',
 }
 
 export const missionUrl = missionId => `/mission/${missionId}`;
@@ -19,10 +20,11 @@ function App() {
     return (
         <BrowserRouter>
             <Routes>
-                <Route path={URL.PLAY_ROOM} element={<PlayRoomPage/>}/>
+                <Route path={URL.PLAY_ROOM} element={<PlayRoomPage key="play"/>}/>
                 <Route path={URL.MENU} element={<MenuPage/>}/>
                 <Route path={URL.EDIT_LEVEL} element={<EditLevelPage/>}/>
                 <Route path={URL.MISSION} element={<MissionPage/>}/>
+                <Route path={URL.RANGE} element={<PlayRoomPage key="range" isRange/>}/>
             </Routes>
         </BrowserRouter>
     );

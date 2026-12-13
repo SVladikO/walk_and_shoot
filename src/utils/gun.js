@@ -9,7 +9,7 @@ export const weapon_gun1 = {
     reloadBulletAmount: 8,
     maxDistance: 1000,
     soundDistance: 350, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 15,
+    damage: 5,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun1_shoot.mp3',
@@ -29,7 +29,7 @@ export const weapon_gun2 = {
     reloadBulletAmount: 30,
     maxDistance: 1000,
     soundDistance: 550, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 18,
+    damage: 8,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun2_shoot.mp3',
@@ -64,7 +64,7 @@ export const weapon_gun3 = {
     reloadBulletAmount: 2,
     maxDistance: 450,
     soundDistance: 500, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 14,   // for each pellet
+    damage: 4,   // for each pellet
     sound: {
         reload: './sound/gun3_recharge.mp3',
         shoot: './sound/gun3_shoot.mp3',
@@ -72,13 +72,14 @@ export const weapon_gun3 = {
     bulletDeadRadius: 15,
     distanceStep: 2,
     rechargeTime: 2,
-    shoot: (angle, getBullet) => ([
-        getBullet(angle - 0.2),
-        getBullet(angle - 0.1),
-        getBullet(angle),
-        getBullet(angle + 0.1),
-        getBullet(angle + 0.2),
-    ]),
+    // 5 pellets about 1 degree apart, each a bit off at random and a bit faster or slower:
+    // a scatter of shot that widens with distance.
+    shoot: (angle, getBullet) => [-2, -1, 0, 1, 2].map(step => {
+        const jitter = (Math.random() - 0.5) * 0.8;   // up to 0.4 degree either way
+        const pellet = getBullet(angle + (step + jitter) * Math.PI / 180);
+        pellet.flyStep *= 0.88 + Math.random() * 0.24;
+        return pellet;
+    }),
 }
 
 //plasma
@@ -156,7 +157,7 @@ export const weapon_rocket = {
     soundDistance: 700, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 100,
     bulletSpeed: 0.6,
-    splash: {radius: 85, damage: 18, soundDistance: 800},  // explosion: full damage in the middle, half at the edge
+    splash: {radius: 85, damage: 18, soundDistance: 800, label: 'Rocket blast'},  // explosion: full damage in the middle, half at the edge
     sound: {
         reload: './sound/gun3_recharge.mp3',
         shoot: './sound/gun3_shoot.mp3',
@@ -176,7 +177,7 @@ export const weapon_revolver = {
     reloadBulletAmount: 6,
     maxDistance: 900,
     soundDistance: 450, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 24,
+    damage: 8,
     sound: {
         reload: './sound/gun1_recharge.mp3',
         shoot: './sound/gun1_shoot.mp3',

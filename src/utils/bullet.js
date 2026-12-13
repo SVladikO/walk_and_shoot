@@ -70,6 +70,7 @@ export default class Bullet {
                 }
                 if (unit.isBulletOn(this.lastX, this.lastY)) {
                     unit.health -= this.damage;
+                    game.onEnemyDamaged(unit, this.damage, this.weapon.name);
                     const now = performance.now();
                     if (this.weapon.burnTime) {
                         unit.burnUntil = now + this.weapon.burnTime;
@@ -88,13 +89,17 @@ export default class Bullet {
         }
 
         // Cats, dogs and rats are hit by anybody's bullets.
-        if (!this.isDead && game.critters
+        const critter = !this.isDead && game.critters
             && game.critters.hitByBullet(this.lastX, this.lastY, this.damage, this.getShooter(),
-                {x: this.startX, y: this.startY})) {
+                {x: this.startX, y: this.startY});
+        if (critter) {
             this.isDead = true;
-            if (this.ownerType === UNIT_TYPE.USER && !this.hasHit) {
-                this.hasHit = true;
-                game.stats.hits += 1;
+            if (this.ownerType === UNIT_TYPE.USER) {
+                game.onEnemyDamaged(critter, this.damage, this.weapon.name);
+                if (!this.hasHit) {
+                    this.hasHit = true;
+                    game.stats.hits += 1;
+                }
             }
         }
     }

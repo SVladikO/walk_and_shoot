@@ -515,6 +515,29 @@ export const ExplosiveCounter = styled.div`
     }
 `;
 
+/** Explosive counter with its damage tag under it, like the gun slots. */
+export const ExplosiveColumn = styled.div`
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+`;
+
+export const ExplosiveDamage = styled.span`
+    ${displayFont};
+    min-width: 54px;
+    box-sizing: border-box;
+    padding: 2px 3px;
+    font-size: 10px;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    color: ${colors.cream};
+    background: ${colors.bgDark};
+    border-radius: 4px;
+    opacity: 0.9;
+`;
+
 /** Seconds left of the x2 damage bottle. */
 export const BoostTimer = styled.div`
     ${panel};
@@ -556,4 +579,148 @@ export const VolumeRow = styled.label`
         text-align: right;
         font-variant-numeric: tabular-nums;
     }
+`;
+
+/** Shooting range: control panel on the left. */
+export const RangePanelWrapper = styled.div`
+    ${panel};
+    position: absolute;
+    top: 56px;
+    left: 6px;
+    z-index: 1;
+    width: 290px;
+    max-height: calc(100vh - 130px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    box-sizing: border-box;
+    color: ${colors.cream};
+    font-size: 13px;
+    overflow: hidden;
+
+    h3 {
+        ${displayFont};
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0;
+        font-size: 20px;
+        font-weight: normal;
+    }
+
+    label {
+        ${displayFont};
+        display: block;
+        margin-bottom: 3px;
+        font-size: 13px;
+        opacity: 0.75;
+    }
+
+    select {
+        width: 100%;
+        padding: 4px;
+        font-size: 13px;
+        color: ${colors.ink};
+        background: ${colors.cream};
+        border: 2px solid ${colors.bgDark};
+        border-radius: 4px;
+    }
+`;
+
+export const RangeChips = styled.div`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+`;
+
+export const RangeChip = styled.button`
+    ${displayFont};
+    flex: ${p => p.$wide ? '1 1 100%' : '1'};
+    padding: 4px 6px;
+    font-size: 14px;
+    text-align: ${p => p.$wide ? 'left' : 'center'};
+    color: ${p => p.$on ? colors.ink : colors.cream};
+    background: ${p => p.$on ? colors.sand : 'rgba(0, 0, 0, 0.2)'};
+    border: 2px solid ${colors.bgDark};
+    border-radius: 4px;
+    cursor: pointer;
+
+    &:hover {
+        filter: brightness(1.1);
+    }
+`;
+
+export const RangeActions = styled.div`
+    display: flex;
+    gap: 6px;
+
+    button {
+        ${displayFont};
+        flex: 1;
+        padding: 6px;
+        font-size: 16px;
+        color: ${colors.cream};
+        background: rgba(0, 0, 0, 0.25);
+        border: 2px solid ${colors.bgDark};
+        border-radius: 4px;
+        cursor: pointer;
+    }
+
+    button[data-primary] {
+        background: ${colors.red};
+    }
+
+    button:hover {
+        filter: brightness(1.1);
+    }
+`;
+
+export const RangeResults = styled.div`
+    min-height: 0;
+    overflow-y: auto;
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+    }
+
+    th {
+        ${displayFont};
+        font-weight: normal;
+        text-align: left;
+        opacity: 0.75;
+        position: sticky;
+        top: 0;
+        background: ${colors.bg};
+    }
+
+    th, td {
+        padding: 3px 4px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+    }
+
+    td:nth-child(n + 3), th:nth-child(n + 3) {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    p {
+        margin: 4px 0;
+        opacity: 0.7;
+    }
+`;
+
+export const RangeCollapsed = styled.button`
+    ${panel};
+    ${displayFont};
+    position: absolute;
+    top: 56px;
+    left: 6px;
+    z-index: 1;
+    padding: 6px 12px;
+    font-size: 16px;
+    color: ${colors.cream};
+    cursor: pointer;
 `;

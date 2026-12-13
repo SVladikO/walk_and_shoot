@@ -1,13 +1,16 @@
 import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawBlockDamage, drawLayerInSight, drawHitMarks, drawBurning, drawDroppedGun, drawFrozen, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {BLAST_TIME, createBlast, drawBlast, drawArena, drawBlockDamage, drawLayerInSight, drawHitMarks, drawBurning, drawDroppedGun, drawFrozen, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, weapon_gun4, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
-import {createMissionEnemies, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
-import {drawPrint, Footprints} from "./footprints";
-import {Critters, drawCritter, drawDeadCritter} from "./critters";
+import {createMissionEnemies, Enemy, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
+import {getBiteText, getRangeTargetSpots, rangeRowOf, rangeUserCell} from "./range.data";
+import {drawPrint, FOOTPRINT, Footprints, STRIDE} from "./footprints";
+import {playExplosionSound} from "./explosion-sound";
+import {Critter, CRITTER_KINDS, Critters, drawCritter, drawCritterBar, drawDeadCritter} from "./critters";
+import {ChunkedLayer} from "./map-chunks";
 import {playAnimalSound} from "./animal-sounds";
 import {
     BOTTLE,
@@ -48,6 +51,9 @@ function loadZoom() {
     const saved = Number(window.localStorage?.getItem(ZOOM_STORAGE_KEY));
     return saved >= ZOOM.min && saved <= ZOOM.max ? saved : ZOOM.default;
 }
+
+/** World rectangle {x0, y0, x1, y1} around a point. */
+const around = (x, y, radius) => ({x0: x - radius, y0: y - radius, x1: x + radius, y1: y + radius});
 
 function getUserCoordinatesFromPosition({colIndex, rowIndex}, {screenStepX, screenStepY}) {
     // +1 because 0 is the first index in array
@@ -163,8 +169,10 @@ class Game {
         this.worldHeight = this.grid.height + distanceFromBorder * 2;
         this.boardWidthTo = this.boardWidthFrom + this.grid.width;
         this.boardHeightTo = this.boardHeightFrom + this.grid.height;
-        this.static_ctx.canvas.width = this.worldWidth;
-        this.static_ctx.canvas.height = this.worldHeight;
+        // The static canvas is screen size: the map is drawn on it from chunks (see ChunkedLayer).
+        this.static_ctx.canvas.width = this.boardWidth;
+        this.static_ctx.canvas.height = this.boardHeigh;
+        this.static_canvas_board.style.transform = '';
         this.camX = 0;
         this.camY = 0;
         this.footprints.clear();
@@ -184,19 +192,16 @@ class Game {
         this.rectangles = this.grid.getBlockRects();
         this.rectanglesForActiveBoard = this.rectangles;
         this.blockHits = new Map();     // wall cell index -> damage taken
-        this.staticDecals = [];         // bodies, scorch marks and footprints, drawn again when the map is redrawn
-        // Footprints stay forever. The player's are painted on the map layer once;
+        // Footprints stay forever. The player's are painted on the map;
         // enemy ones go to their own layer, shown only where the player has a clear line of sight.
-        this.enemyPrints = document.createElement('canvas');
-        this.enemyPrints.width = this.worldWidth;
-        this.enemyPrints.height = this.worldHeight;
+        this.enemyPrints = this.createChunkedLayer();
         this.footprints.onPrint = (print, unit) => {
             const color = this.footprints.color;
+            const bounds = around(print.x, print.y, 30);
             if (unit === this.user) {
-                drawPrint(this.static_ctx, print, color);
-                this.staticDecals.push(ctx => drawPrint(ctx, print, color));
+                this.mapLayer.addDecal(bounds, ctx => drawPrint(ctx, print, color));
             } else {
-                drawPrint(this.enemyPrints.getContext('2d'), print, color);
+                this.enemyPrints.addDecal(bounds, ctx => drawPrint(ctx, print, color));
             }
         };
 
@@ -218,12 +223,28 @@ class Game {
         this.mines = [];
         // Cats, dogs and rats: more of them on harder levels.
         this.critters.reset(level.isMission ? level.levelIndex : 1);
-        this.enemies = level.isMission
+        // Shooting range: a row of targets per enemy kind, no animals walking around.
+        this.range = level.isRange ? {
+            passive: true,          // targets stand still and do not shoot
+            god: true,              // the player takes no damage
+            infiniteAmmo: true,     // magazine, grenades and mines never run out
+            autoRespawn: true,      // a killed target comes back on its spot
+            respawns: [],           // {spot, at}
+            records: [],            // one per kill, newest first
+        } : null;
+        if (this.range) {
+            this.critters.maxCount = 0;
+            this.critters.list = [];
+        }
+        this.enemies = level.isMission || level.isRange
             ? createMissionEnemies(level.enemies)
             : this.screenMainCanvas.getEnemies(level.enemies);
         this.arenaSeed = level.blockIds.reduce((sum, id) => sum + id, 1);
 
         this.prepareStaticBoard()
+        if (this.range) {
+            this.respawnRangeTargets();
+        }
         this.updateCamera();
         this._addListeners();
 
@@ -256,6 +277,33 @@ class Game {
         if (!this.grid || !this.blockHits) return;
         const index = this.grid.blockAt(x, y, radius);
         if (index < 0) return;
+        this.damageBlock(index, damage);
+    }
+
+    /** A blast hurts every wall cell within blockRadius: full damage in the middle, half at the edge. */
+    blastBlocks(x, y, blockRadius, blockDamage) {
+        if (!this.grid || !blockRadius) return;
+        const {stepX, stepY} = this.grid;
+        const c0 = this.grid.cellOf(x - blockRadius, y - blockRadius);
+        const c1 = this.grid.cellOf(x + blockRadius, y + blockRadius);
+        const cols = this.grid.cols;
+        for (let row = Math.floor(c0 / cols); row <= Math.floor(c1 / cols); row++) {
+            for (let col = c0 % cols; col <= c1 % cols; col++) {
+                const index = row * cols + col;
+                if (this.grid.isFree(index) || index < 0 || index >= cols * this.grid.rows) continue;
+                const [bx, by] = this.grid.rectOf(index);
+                // distance from the blast to the nearest point of the cell
+                const dx = Math.max(bx - x, 0, x - (bx + stepX));
+                const dy = Math.max(by - y, 0, y - (by + stepY));
+                const distance = Math.hypot(dx, dy);
+                if (distance > blockRadius) continue;
+                this.damageBlock(index, blockDamage * (1 - 0.5 * distance / blockRadius));
+            }
+        }
+    }
+
+    /** A wall cell takes damage; at BLOCK_HEALTH it falls apart. */
+    damageBlock(index, damage) {
         const hits = (this.blockHits.get(index) || 0) + damage;
         if (hits < BLOCK_HEALTH) {
             this.blockHits.set(index, hits);
@@ -265,20 +313,43 @@ class Game {
         this.grid.removeBlock(index);
         this.rectangles = this.grid.getBlockRects();
         this.rectanglesForActiveBoard = this.rectangles;
-        this.prepareStaticBoard();
-        this.staticDecals.forEach(draw => draw(this.static_ctx));
+        // Redraw only the chunks around the fallen wall: the side face of the wall above and the shadow change too.
+        const [cellX, cellY, w, h] = this.grid.rectOf(index);
+        this.mapLayer.invalidate(cellX - w, cellY - h, cellX + w * 2, cellY + h * 2);
     }
 
-    prepareStaticBoard() {
-        this.clearCanvas(this.static_ctx);
-        drawArena(this.static_ctx, {
-            width: this.worldWidth,
-            height: this.worldHeight,
-            border: distanceFromBorder,
-            blocks: this.rectanglesForActiveBoard,
-            seed: this.arenaSeed,
-            theme: this.theme,
+    /** A world-size layer cut into chunks of 1/4 of the screen (half width x half height). */
+    createChunkedLayer(drawBackground = null) {
+        return new ChunkedLayer({
+            worldWidth: this.worldWidth,
+            worldHeight: this.worldHeight,
+            chunkWidth: this.boardWidth / 2,
+            chunkHeight: this.boardHeigh / 2,
+            drawBackground,
         });
+    }
+
+    /** The map: ground, decorations and walls, drawn chunk by chunk when the camera gets there. */
+    prepareStaticBoard() {
+        this.mapLayer = this.createChunkedLayer((ctx, {x, y, width, height}) => {
+            // Walls of this chunk and a cell around it: their shadows and side faces reach in.
+            const margin = Math.max(this.grid.stepX, this.grid.stepY) * 1.5;
+            const blocks = this.rectanglesForActiveBoard.filter(([bx, by, bw, bh]) =>
+                bx + bw > x - margin && bx < x + width + margin && by + bh > y - margin && by < y + height + margin);
+            drawArena(ctx, {
+                width: this.worldWidth,
+                height: this.worldHeight,
+                border: distanceFromBorder,
+                blocks,
+                seed: this.arenaSeed,
+                theme: this.theme,
+            });
+        });
+    }
+
+    /** Something stays on the map for good (body, scorch mark). bounds: {x0, y0, x1, y1} it covers. */
+    addMapDecal(bounds, draw) {
+        this.mapLayer.addDecal(bounds, draw);
     }
 
     /**
@@ -294,10 +365,18 @@ class Game {
             ? (world - view) / 2
             : Math.max(0, Math.min(world - view, center - view / 2));
         // Whole screen pixels, so the static and live layers never drift apart.
-        this.camX = Math.round(follow(this.user.x, this.viewWidth, this.worldWidth) * zoom) / zoom;
-        this.camY = Math.round(follow(this.user.y, this.viewHeight, this.worldHeight) * zoom) / zoom;
+        // explosion shake: a small random offset that fades out
+        let shakeX = 0, shakeY = 0;
+        const now = performance.now();
+        if (this.shake && now < this.shake.until) {
+            const left = 1 - (now - this.shake.startedAt) / (this.shake.until - this.shake.startedAt);
+            shakeX = (Math.random() * 2 - 1) * this.shake.strength * left;
+            shakeY = (Math.random() * 2 - 1) * this.shake.strength * left;
+        }
+        this.camX = Math.round((follow(this.user.x, this.viewWidth, this.worldWidth) + shakeX) * zoom) / zoom;
+        this.camY = Math.round((follow(this.user.y, this.viewHeight, this.worldHeight) + shakeY) * zoom) / zoom;
         const shiftX = -this.camX * zoom, shiftY = -this.camY * zoom;
-        this.static_canvas_board.style.transform = `translate(${shiftX}px, ${shiftY}px) scale(${zoom})`;
+        this.mapLayer.drawView(this.static_ctx, this.camX, this.camY, zoom, this.viewWidth, this.viewHeight);
         this.ctx.setTransform(zoom, 0, 0, zoom, shiftX, shiftY);
         // The mouse stays on the screen while the world moves under it.
         this.mousePositionX = this.toWorldX(this.screenMouseX);
@@ -523,7 +602,7 @@ class Game {
             return;
         }
         this.grenadeCount -= 1;
-        this.grenades.push(createGrenade(user.x, user.y, this.mousePositionX, this.mousePositionY, performance.now()));
+        this.grenades.push(createGrenade(user.x, user.y, this.mousePositionX, this.mousePositionY, performance.now(), UNIT_TYPE.USER));
     }
 
     /** Put a mine under the player (key F). */
@@ -537,10 +616,16 @@ class Game {
     }
 
     /** Grenades fly and blow up, mines wait for an enemy. */
+    /** An enemy throws a grenade at (toX, toY): it hurts the player, not other enemies. */
+    throwEnemyGrenade(enemy, toX, toY) {
+        if (!this.inPlay) return;
+        this.grenades.push(createGrenade(enemy.x, enemy.y, toX, toY, performance.now(), UNIT_TYPE.UNIT));
+    }
+
     updateExplosives(now) {
         this.grenades = this.grenades.filter(grenade => {
             if (!updateGrenade(grenade, now)) return true;
-            this.explode(grenade.x, grenade.y, GRENADE, 1, UNIT_TYPE.USER);
+            this.explode(grenade.x, grenade.y, GRENADE, 1, grenade.owner);
             return false;
         });
         this.mines = this.mines.filter(mine => {
@@ -550,10 +635,175 @@ class Game {
         });
     }
 
+    /** Every hit the player deals to an enemy (bullet or blast). The shooting range counts it. */
+    onEnemyDamaged(enemy, damage, source) {
+        const stats = enemy.rangeStats;
+        if (!this.range || !stats) return;
+        const now = performance.now();
+        stats.firstHitAt ??= now;
+        stats.hits += 1;
+        stats.damage += damage;
+        stats.sources.add(source);
+    }
+
+    /** Shooting range: a target of the spot's kind on its cell, facing the player's lane. */
+    spawnRangeTarget(spot) {
+        const {x, y} = this.grid.center(spot.index);
+        const stats = {spot, firstHitAt: null, hits: 0, damage: 0, sources: new Set()};
+        if (spot.isCritter) {
+            // a group of its own, so dogs of a row do not join each other's fights
+            const {colors} = CRITTER_KINDS[spot.kind];
+            const critter = new Critter(spot.kind, x, y, {group: `range_${spot.index}`, brave: true, sleeping: false,
+                color: colors[Math.floor(Math.random() * colors.length)]});
+            critter.angle = Math.PI;   // facing the player's lane
+            critter.heading = Math.PI;
+            critter.rangeStats = stats;
+            this.critters.list.push(critter);
+            return;
+        }
+        const enemy = new Enemy(x, y, {
+            kind: spot.kind,
+            facing: Math.PI,
+            label: spot.label,
+            ...(spot.skin && {skin: spot.skin}),
+            ...(spot.unarmed && {unarmed: true}),
+        });
+        enemy.rangeStats = stats;
+        this.enemies.push(enemy);
+    }
+
+    /** Shooting range: every spot gets a fresh target (wounded ones are healed). */
+    respawnRangeTargets() {
+        if (!this.range) return;
+        this.range.respawns = [];
+        this.enemies = [];
+        this.critters.list = [];
+        getRangeTargetSpots().forEach(spot => this.spawnRangeTarget(spot));
+    }
+
+    /** Shooting range: put the player in the lane in front of a row (index in RANGE_TARGETS). */
+    moveUserToRangeRow(targetIndex) {
+        if (!this.range || !this.user || this.user.isDead()) return;
+        const {x, y} = this.grid.center(rangeUserCell(rangeRowOf(targetIndex)));
+        this.user.x = x;
+        this.user.y = y;
+        this.user.angle = 0;   // facing the row
+    }
+
+    /** Shooting range: the row names, right before the first target of each row. Drawn every frame, on top. */
+    drawRangeLabels(ctx) {
+        if (!this.range.labels) {
+            const seen = new Set();
+            this.range.labels = getRangeTargetSpots()
+                .filter(({row}) => !seen.has(row) && seen.add(row))   // the first spot of a row is its first target
+                .map(spot => {
+                    const {x, y} = this.grid.center(spot.index);
+                    return {
+                        x: x - 70,   // clear of the biggest animal
+                        y,
+                        text: `${spot.label.toUpperCase()} · ${spot.health} HP`,
+                        bite: getBiteText(spot),   // animals: how hard and how often they bite
+                        behavior: spot.behavior,   // and when they fight
+                        footprint: spot.footprint,
+                    };
+                });
+        }
+        ctx.save();
+        ctx.font = "bold 18px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        this.range.labels
+            .filter(({x, y}) => this.isOnScreen(x, y, 300))
+            .forEach(({x, y, text, bite, behavior, footprint}) => {
+                const textY = bite ? y - 14 : y;
+                ctx.font = "bold 18px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+                ctx.strokeStyle = 'rgba(246, 233, 207, 0.9)';
+                ctx.strokeText(text, x, textY);
+                ctx.fillStyle = '#5a2e12';
+                ctx.fillText(text, x, textY);
+                if (bite) {
+                    ctx.font = "bold 13px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+                    ctx.strokeText(bite.toUpperCase(), x, y + 3);
+                    ctx.fillStyle = '#b3261e';
+                    ctx.fillText(bite.toUpperCase(), x, y + 3);
+                }
+                if (behavior) {
+                    ctx.font = "bold 13px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+                    ctx.strokeText(behavior.toUpperCase(), x, y + 17);
+                    ctx.fillStyle = '#3d5a2a';
+                    ctx.fillText(behavior.toUpperCase(), x, y + 17);
+                }
+                this.drawSampleTrail(ctx, footprint, x, y + (bite ? 40 : 26));
+            });
+        ctx.restore();
+    }
+
+    /** Shooting range: a short trail of the row's footprints under its label, walking right. */
+    drawSampleTrail(ctx, type = FOOTPRINT.BOOT, right, y) {
+        const stride = STRIDE[type] || STRIDE[FOOTPRINT.BOOT];
+        const step = Math.max(stride.length, 16);
+        const count = Math.max(3, Math.min(6, Math.floor(150 / step)));
+        for (let i = 0; i < count; i++) {
+            const side = i % 2 ? 1 : -1;
+            drawPrint(ctx, {
+                x: right - (count - 1 - i) * step - 8,
+                y: y + side * stride.side * 0.7,
+                angle: 0,
+                type,
+                side,
+            }, this.footprints.color, 1.8);
+        }
+    }
+
+    recordRangeKill(enemy, now) {
+        const stats = enemy.rangeStats;
+        if (!stats) return;
+        const config = enemy.config;
+        this.range.records.unshift({
+            id: `${now}_${this.range.records.length}`,
+            target: config.label,
+            health: config.health,
+            weapon: [...stats.sources].join(' + ') || '—',
+            hits: stats.hits,
+            damage: Math.round(stats.damage * 10) / 10,
+            // from the first hit to death; one-hit kills take 0 s
+            time: stats.firstHitAt === null ? 0 : Math.round((now - stats.firstHitAt) / 100) / 10,
+        });
+        this.range.records.length = Math.min(this.range.records.length, 50);
+        this.range.respawns.push({spot: stats.spot, at: now + 1500});   // back on its spot after a moment
+    }
+
+    /** Shooting range, every frame: endless ammo and killed targets coming back. */
+    updateRange(now) {
+        const range = this.range;
+        if (range.infiniteAmmo && !this.user.isDead()) {
+            if (this.user.bulletAmount <= 0) this.user.bulletAmount = this.user.weapon.reloadBulletAmount;
+            this.grenadeCount = Math.max(this.grenadeCount, 99);
+            this.mineCount = Math.max(this.mineCount, 99);
+        }
+        if (!range.autoRespawn) return;
+        range.respawns = range.respawns.filter(({spot, at}) => {
+            if (now < at) return true;
+            this.spawnRangeTarget(spot);
+            return false;
+        });
+    }
+
+    /** A blast close to the player shakes the screen a little (stronger closer). */
+    shakeCamera(x, y) {
+        const strength = 9 * Math.max(0, 1 - Math.hypot(x - this.user.x, y - this.user.y) / 700);
+        if (strength < 1) return;
+        const now = performance.now();
+        if (this.shake && now < this.shake.until && this.shake.strength > strength) return;
+        this.shake = {strength, startedAt: now, until: now + 350};
+    }
+
     /** All damage to the player goes here: it also breaks a running health bottle. */
     /** The player takes damage. from: {x, y} of the attacker, to mark the direction of the hit. */
     hurtUser(amount, from = null) {
-        this.user.health -= amount;
+        if (!this.range?.god) this.user.health -= amount;
         this.isHealing = false;
         if (!from) return;
         const dx = from.x - this.user.x;
@@ -585,8 +835,8 @@ class Game {
      * Rocket explosion: hurts every enemy in the radius (half damage at the edge),
      * leaves a scorch mark and is heard by enemies around.
      */
-    explode(x, y, {radius, damage, damageSteps = null, soundDistance = 800, selfDamage = 0}, multiplier = 1,
-            ownerType = UNIT_TYPE.USER) {
+    explode(x, y, {radius, damage, damageSteps = null, soundDistance = 800, selfDamage = 0, label = null,
+                blockRadius = 0, blockDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
         // Damage at a distance: fixed steps when given, else full in the middle and half at the edge.
         const damageAt = distance => {
             if (damageSteps) {
@@ -595,9 +845,11 @@ class Game {
             }
             return damage * (1 - 0.5 * distance / radius);
         };
-        this.explosions.push({x, y, radius, startedAt: performance.now()});
-        drawScorch(this.static_ctx, x, y, radius);
-        this.staticDecals.push(ctx => drawScorch(ctx, x, y, radius));
+        this.explosions.push(createBlast(x, y, radius));
+        playExplosionSound(x, y, Math.max(radius, 45));
+        this.shakeCamera(x, y);
+        this.blastBlocks(x, y, blockRadius, blockDamage);
+        this.addMapDecal(around(x, y, radius * 1.5), ctx => drawScorch(ctx, x, y, radius));
         // Own grenades and mines hurt the player too (selfDamage share).
         if (ownerType === UNIT_TYPE.USER && selfDamage > 0 && !this.user.isDead()) {
             const distance = Math.hypot(this.user.x - x, this.user.y - y);
@@ -606,7 +858,8 @@ class Game {
             }
         }
         this.critters.explode(x, y, radius, distance => damageAt(distance) * multiplier,
-            ownerType === UNIT_TYPE.USER ? this.user : null);
+            ownerType === UNIT_TYPE.USER ? this.user : null,
+            ownerType === UNIT_TYPE.USER ? (critter, hit) => this.onEnemyDamaged(critter, hit, label || 'Explosion') : null);
         // Enemy rockets hurt the player, player rockets hurt enemies.
         if (ownerType === UNIT_TYPE.UNIT) {
             this.critters.onNoise(x, y, soundDistance);
@@ -619,7 +872,9 @@ class Game {
         this.enemies.forEach(enemy => {
             const distance = Math.hypot(enemy.x - x, enemy.y - y);
             if (enemy.isDead() || distance > radius) return;
-            enemy.health -= damageAt(distance) * multiplier;
+            const damage = damageAt(distance) * multiplier;
+            enemy.health -= damage;
+            this.onEnemyDamaged(enemy, damage, label || 'Explosion');
             enemy.onHit?.();
         });
         this.makeNoise(x, y, soundDistance);
@@ -659,6 +914,7 @@ class Game {
 
         this.enemies.forEach(enemy => {
             if (enemy.frozenUntil > now) return;   // frozen by plasma: no moving, turning or shooting
+            if (this.range?.passive) return;        // shooting range dummies
             if (enemy.ai) {
                 enemy.update(dt, now);
             } else {
@@ -669,24 +925,25 @@ class Game {
         // Render dead enemies to static board
         this.enemies.forEach(enemy => {
             if (!enemy.isDead()) return;
-            enemy.render(this.user.x, this.user.y, this.static_ctx);
-            this.staticDecals.push(ctx => enemy.render(this.user.x, this.user.y, ctx));
+            const {x: userX, y: userY} = this.user;
+            this.addMapDecal(around(enemy.x, enemy.y, 160), ctx => enemy.render(userX, userY, ctx));
             this.bodies.push({x: enemy.x, y: enemy.y});
             if (enemy.isAnimal) playAnimalSound('die', enemy.sprite, enemy.x, enemy.y);
             if (this.level.isMission) this.dropGun(enemy);
+            if (this.range) this.recordRangeKill(enemy, now);
             if (enemy.killedByCritter) return;   // bitten to death: not the player's kill
             this.stats.kills += 1;
             if (enemy.isAnimal) this.stats.animals += 1;
         });
         // Delete dead enemies from array
-        this.enemies = this.enemies.filter(enemy => !enemy.isDead());
+        this.enemies = this.enemies.filter(enemy => !enemy.isDead() && !enemy.hasLeft);   // dead or walked off the map
 
         // Cats, dogs, rats
         this.critters.update(now);
         this.critters.takeDead().forEach(critter => {
-            drawDeadCritter(this.static_ctx, critter);
-            this.staticDecals.push(ctx => drawDeadCritter(ctx, critter));
+            this.addMapDecal(around(critter.x, critter.y, critter.radius * 3 + 20), ctx => drawDeadCritter(ctx, critter));
             playAnimalSound('die', critter.kind, critter.x, critter.y);
+            if (this.range) this.recordRangeKill(critter, now);
             if (critter.killer === this.user) {
                 this.stats.kills += 1;
                 this.stats.animals += 1;
@@ -697,8 +954,10 @@ class Game {
         this.enemies.forEach(enemy => this.trackSteps(enemy, now));
         this.trackSteps(this.user, now);
         this.enemies.forEach(enemy => this.footprints.track(enemy, now));
+        this.critters.list.forEach(critter => this.footprints.track(critter, now));
         this.footprints.track(this.user, now);
-        drawLayerInSight(this.ctx, this.enemyPrints, {
+        drawLayerInSight(this.ctx, ctx => this.enemyPrints.drawTo(ctx, this.camX, this.camY,
+            this.camX + this.viewWidth, this.camY + this.viewHeight), {
             x: this.user.x,
             y: this.user.y,
             far: Math.hypot(this.worldWidth, this.worldHeight),
@@ -717,13 +976,16 @@ class Game {
 
         const visibleEnemies = this.enemies
             .filter(enemy => this.isOnScreen(enemy.x, enemy.y))
-            .filter(enemy => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(enemy, now));
+            .filter(enemy => this.isVisibleAllEnemy || this.range || this.user.isDead() || this.isInUserView(enemy, now));
 
         const visibleCritters = this.critters.list
             .filter(critter => this.isOnScreen(critter.x, critter.y))
-            .filter(critter => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(critter, now));
+            .filter(critter => this.isVisibleAllEnemy || this.range || this.user.isDead() || this.isInUserView(critter, now));
 
+        // An animal starts fights only once the player has seen it: the fights are a show for the player.
+        if (!this.user.isDead()) visibleEnemies.forEach(enemy => enemy.seenByUser = true);
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
+        visibleEnemies.forEach(enemy => enemy.renderProtectedRadius?.(this.ctx));   // under the animals
         visibleCritters.forEach(critter => drawCritter(this.ctx, critter, now));
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
         visibleEnemies.forEach(enemy => {
@@ -751,8 +1013,10 @@ class Game {
         this.grenades.forEach(grenade => drawGrenade(this.ctx, grenade, now));
 
         if (!this.user.isDead()) {
-            this.renderHiddenArea([...visibleEnemies, ...visibleCritters]);
-            drawHearingArea(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, HEAR_STEPS_DISTANCE);
+            if (!this.range) {   // the shooting range shows everything: no view cone, no shadows
+                this.renderHiddenArea([...visibleEnemies, ...visibleCritters]);
+                drawHearingArea(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, HEAR_STEPS_DISTANCE);
+            }
             this.hitMarks = this.hitMarks.filter(mark => now - mark.at < HIT_MARK_TIME);
             drawHitMarks(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, this.hitMarks,
                 HIT_MARK_TIME, now);
@@ -762,11 +1026,17 @@ class Game {
         this.soundWaves = this.soundWaves.filter(wave => now - wave.startedAt < 700);
         this.soundWaves.forEach(wave => drawSoundWave(this.ctx, wave.x, wave.y, wave.radius, (now - wave.startedAt) / 700));
 
-        this.explosions = this.explosions.filter(boom => now - boom.startedAt < 450);
-        this.explosions.forEach(boom => drawExplosion(this.ctx, boom.x, boom.y, boom.radius, (now - boom.startedAt) / 450));
+        this.explosions = this.explosions.filter(boom => now - boom.startedAt < BLAST_TIME);
+        this.explosions.forEach(boom => drawBlast(this.ctx, boom, now));
+
+        if (this.range) this.drawRangeLabels(this.ctx);
 
         // Bars on top of everything so they are never covered.
         visibleEnemies.forEach(enemy => enemy.renderBars(this.ctx));
+        // Cats, dogs, rats: always on the shooting range, in levels only once shot.
+        visibleCritters
+            .filter(critter => this.range || critter.isShot)
+            .forEach(critter => drawCritterBar(this.ctx, critter));
         this.user.renderBars(this.ctx);
 
         showGameOver(this);
@@ -776,6 +1046,7 @@ class Game {
         }
 
         this.user.move();
+        if (this.range) this.updateRange(now);
 
         if (this.level.isMission && !this.user.isDead() && !this.enemies.some(enemy => enemy.isTarget)) {
             this.completeLevel();

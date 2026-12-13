@@ -29,7 +29,7 @@ import {setLevelForEditIndex, setSelectedLevel} from "../../features/app.slice";
 
 import {getScreen} from "../../utils/screen";
 import {MISSIONS} from "../../utils/mission.data";
-import {missionUrl} from "../../App";
+import {missionUrl, URL} from "../../App";
 
 const PREVIEW_WIDTH = 400;
 const PREVIEW_HEIGHT = 200;
@@ -147,6 +147,14 @@ export default function MenuPage() {
                             <em>{mission.tagline}</em>
                         </MissionBanner>
                     ))}
+                    <MissionBanner
+                        style={{background: 'linear-gradient(100deg, #14292b, #1d3a3d 60%, #4f6b52)'}}
+                        onClick={() => navigate(URL.RANGE)}
+                    >
+                        <small>PRACTICE · EVERY GUN</small>
+                        <span>SHOOTING RANGE</span>
+                        <em>Try any gun on any enemy and see how many hits each kill takes.</em>
+                    </MissionBanner>
                 </MissionBanners>
 
                 <SectionHeader><h2>CHOOSE LEVEL</h2></SectionHeader>

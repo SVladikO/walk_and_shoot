@@ -96,7 +96,8 @@ export const GUNS = {
         muzzle: 46,
         support: 22,
         flashSize: 22,
-        tracer: {length: 11, width: 2.5},
+        tracer: {length: 9, width: 2.6},
+        projectile: 'pellet',
         draw(ctx) {
             part(ctx, -19, 0, 18, 6.5, WOOD, 2.5);      // stock
             part(ctx, -2, 0, 12, 6.5, METAL, 1.5);      // action
@@ -418,6 +419,17 @@ export function drawUnit(ctx, unit) {
     ctx.ellipse(-2, 0, UNIT.bodyRx, UNIT.bodyRy, 0, 0, Math.PI * 2);
     fillStroke(ctx, skin.body);
 
+    if (unit.isUnarmed) {
+        // No gun: arms hang at the sides.
+        drawArm(ctx, 0, 12, 6, 17, skin.sleeve);
+        drawArm(ctx, 0, -12, 6, -17, skin.sleeve);
+        drawHand(ctx, 6, 17);
+        drawHand(ctx, 6, -17);
+        skin.drawHead(ctx);
+        ctx.restore();
+        return;
+    }
+
     // Arms under the gun, hands on top of it.
     // A calm enemy keeps the gun lowered: turned to the side instead of pointing forward.
     const gunTilt = unit.weaponLowered ? 0.75 : 0;
@@ -672,6 +684,115 @@ export function drawExplosion(ctx, x, y, radius, progress) {
     ctx.restore();
 }
 
+export const BLAST_TIME = 1600;   // ms an explosion stays on screen (the smoke is the last to go)
+
+/**
+ * Particles of one explosion, made once when it goes off: sparks, debris and smoke puffs,
+ * each with a direction and speed. drawBlast() works out where they are from the time alone.
+ */
+export function createBlast(x, y, radius) {
+    const r = Math.max(radius, 45);   // small blasts (grenade) still look like a proper explosion
+    const random = (min, max) => min + Math.random() * (max - min);
+    const around = n => Array.from({length: n}, () => random(0, Math.PI * 2));
+    return {
+        x, y, radius: r,
+        startedAt: performance.now(),
+        sparks: around(16).map(angle => ({angle, speed: random(r * 5, r * 11), life: random(0.25, 0.5)})),
+        debris: around(12).map(angle => ({
+            angle, speed: random(r * 1.5, r * 4), life: random(0.6, 1), size: random(2, 4.5),
+            spin: random(-12, 12), lift: random(10, 28), color: Math.random() < 0.5 ? '#4a3427' : '#7a5a43',
+        })),
+        smoke: around(8).map(angle => ({
+            angle, speed: random(r * 0.25, r * 0.7), delay: random(0, 0.15), size: random(0.5, 0.9),
+            shade: Math.round(random(70, 110)),
+        })),
+    };
+}
+
+/** Distance flown after t seconds by a particle that starts at `speed` and slows down (drag k). */
+const flown = (speed, t, k = 4) => speed * (1 - Math.exp(-k * t)) / k;
+
+/** One explosion at `now`: flash, fireball, shockwave, sparks, flying debris, then drifting smoke. */
+export function drawBlast(ctx, blast, now) {
+    const t = (now - blast.startedAt) / 1000;
+    const {x, y, radius: r} = blast;
+    ctx.save();
+
+    // white flash
+    if (t < 0.12) {
+        ctx.globalAlpha = 1 - t / 0.12;
+        ctx.fillStyle = '#fffbe8';
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+
+    // fireball
+    if (t < 0.5) drawExplosion(ctx, x, y, r * 1.1, t / 0.5);
+
+    // shockwave ring
+    if (t < 0.35) {
+        const p = t / 0.35;
+        ctx.beginPath();
+        ctx.arc(x, y, r * (0.5 + p * 1.9), 0, Math.PI * 2);
+        ctx.lineWidth = 5 * (1 - p) + 1;
+        ctx.strokeStyle = `rgba(255, 245, 220, ${0.7 * (1 - p)})`;
+        ctx.stroke();
+    }
+
+    // sparks: short hot streaks
+    ctx.lineCap = 'round';
+    blast.sparks.forEach(({angle, speed, life}) => {
+        if (t > life) return;
+        const p = t / life;
+        const d = flown(speed, t, 6);
+        const tail = Math.min(d, speed * 0.03);
+        ctx.strokeStyle = `rgba(255, ${Math.round(220 - 120 * p)}, 80, ${1 - p})`;
+        ctx.lineWidth = 2 * (1 - p) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(angle) * (d - tail), y + Math.sin(angle) * (d - tail));
+        ctx.lineTo(x + Math.cos(angle) * d, y + Math.sin(angle) * d);
+        ctx.stroke();
+    });
+
+    // debris: dark chunks thrown up and out, spinning, falling back down
+    blast.debris.forEach(({angle, speed, life, size, spin, lift, color}) => {
+        if (t > life) return;
+        const p = t / life;
+        const d = flown(speed, t, 3);
+        const height = Math.sin(p * Math.PI) * lift;
+        ctx.save();
+        ctx.globalAlpha = p > 0.8 ? (1 - p) / 0.2 : 1;
+        ctx.translate(x + Math.cos(angle) * d, y + Math.sin(angle) * d - height);
+        ctx.rotate(spin * t);
+        ctx.fillStyle = color;
+        ctx.fillRect(-size / 2, -size / 2, size, size * 0.7);
+        ctx.restore();
+    });
+
+    // smoke: grey puffs drifting out and up, growing and fading
+    blast.smoke.forEach(({angle, speed, delay, size, shade}) => {
+        const st = t - 0.08 - delay;
+        if (st < 0) return;
+        const p = st / (BLAST_TIME / 1000 - 0.25);
+        if (p >= 1) return;
+        const d = flown(speed, st, 1.5);
+        const px = x + Math.cos(angle) * d;
+        const py = y + Math.sin(angle) * d - st * 14;   // smoke rises
+        const pr = r * size * (0.45 + p * 0.8);
+        const g = ctx.createRadialGradient(px, py, 0, px, py, pr);
+        const alpha = 0.55 * (1 - p) * Math.min(1, st / 0.15);
+        g.addColorStop(0, `rgba(${shade}, ${shade - 6}, ${shade - 12}, ${alpha})`);
+        g.addColorStop(1, `rgba(${shade}, ${shade - 6}, ${shade - 12}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.restore();
+}
+
 /**
  * A gun lying on the ground (dropped by a killed gangster), with a ring when it can be taken.
  */
@@ -805,6 +926,26 @@ export function drawTracer(ctx, x, y, angle, weapon, scale = 1) {
         return;
     }
 
+    if (sprite.projectile === 'pellet') {
+        // shotgun: a small lead ball with a short streak, each pellet on its own
+        ctx.strokeStyle = effect.trail[1];
+        ctx.lineWidth = w * 0.9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.lineTo(0, 0);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, w, 0, Math.PI * 2);
+        ctx.fillStyle = '#3a3532';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = effect.head;
+        ctx.stroke();
+        ctx.restore();
+        return;
+    }
+
     const grad = ctx.createLinearGradient(-len, 0, 0, 0);
     grad.addColorStop(0, effect.trail[0]);
     grad.addColorStop(0.6, effect.trail[1]);
@@ -879,6 +1020,23 @@ export function drawUnitBars(ctx, unit, {showAmmoText, showAmmoBar = true, offse
         ctx.fillStyle = '#c1261d';
         ctx.fillText(text, unit.x, y - pad - 1);
     }
+    ctx.restore();
+}
+
+/**
+ * An animal's protected radius: its body plus the aggression gap. Anyone stepping inside is attacked.
+ * Drawn under the animal at half opacity; redder while it fights.
+ */
+export function drawProtectedRadius(ctx, x, y, radius, isFighting) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = isFighting ? '#e0332b' : '#f39a1e';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isFighting ? '#a8231d' : '#b8612f';
+    ctx.stroke();
     ctx.restore();
 }
 
@@ -1136,12 +1294,12 @@ export function drawHitMarks(ctx, x, y, viewAngle, fov, marks, duration, now) {
 let printsBuffer = null;
 
 /**
- * Draw a world-sized layer (1 px = 1 world unit) on ctx. With shadowBlocks, the parts behind
+ * Draw a world-sized layer on ctx: drawLayer(ctx) paints it in world coordinates. With shadowBlocks, the parts behind
  * those walls, seen from (x, y), are cut out first: what is behind a wall is not shown.
  */
-export function drawLayerInSight(ctx, layer, {x, y, far, shadowBlocks = null}) {
+export function drawLayerInSight(ctx, drawLayer, {x, y, far, shadowBlocks = null}) {
     if (!shadowBlocks) {
-        ctx.drawImage(layer, 0, 0);
+        drawLayer(ctx);
         return;
     }
     const {width, height} = ctx.canvas;
@@ -1155,7 +1313,7 @@ export function drawLayerInSight(ctx, layer, {x, y, far, shadowBlocks = null}) {
     b.globalCompositeOperation = 'source-over';
     b.clearRect(0, 0, width, height);
     b.setTransform(ctx.getTransform());
-    b.drawImage(layer, 0, 0);
+    drawLayer(b);
     b.globalCompositeOperation = 'destination-out';
     b.beginPath();
     traceBlockShadows(b, x, y, shadowBlocks, far);
@@ -1456,22 +1614,30 @@ function drawBlocks(ctx, blocks, theme = 'desert') {
 
     // 1. One shadow for the whole silhouette: sweep the footprint down-right into a mask,
     //    then fill the mask with halftone dots. No double-darkening where cells overlap.
+    //    The mask is canvas size and uses the same transform: ctx may be one chunk of a bigger map.
     const {width, height} = ctx.canvas;
+    const transform = ctx.getTransform();
     const mask = document.createElement('canvas');
     mask.width = width;
     mask.height = height;
     const m = mask.getContext('2d');
+    m.setTransform(transform);
     m.fillStyle = '#000';
     for (let t = 2; t <= shadow; t += 1.5) {
         blocks.forEach(([x, y, w, h]) => m.fillRect(x + t, y + t, w, h));
     }
     m.globalCompositeOperation = 'source-in';
     m.fillStyle = look.shadow;
-    m.fillRect(0, 0, width, height);
+    // the canvas area in world coordinates: the dot pattern stays tied to the world, chunks join seamlessly
+    const left = -transform.e / transform.a, top = -transform.f / transform.d;
+    m.fillRect(left, top, width / transform.a, height / transform.d);
     m.globalCompositeOperation = 'source-atop';
     m.fillStyle = getDots(m);
-    m.fillRect(0, 0, width, height);
+    m.fillRect(left, top, width / transform.a, height / transform.d);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(mask, 0, 0);
+    ctx.restore();
 
     // 2. Cells. Side faces first, then top faces, then outlines (so inner seams stay crisp).
     const outline = look.outline;

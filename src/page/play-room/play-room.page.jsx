@@ -32,7 +32,9 @@ import {
     HealthBar,
     HealthRow,
     BoostTimer,
+    ExplosiveColumn,
     ExplosiveCounter,
+    ExplosiveDamage,
     GamePanel,
     PausedLabel,
     HudBottleButton,
@@ -51,6 +53,12 @@ import {
     VolumeRow,
     Wrapper,
     ZoomPanel,
+    RangePanelWrapper,
+    RangeChips,
+    RangeChip,
+    RangeActions,
+    RangeResults,
+    RangeCollapsed,
 } from './play-room.page.style.js'
 
 import {ReactComponent as SettingsIcon} from "../../img/icons/settings.svg";
@@ -62,10 +70,25 @@ import {PLAY_MODE} from "../../utils/types";
 import {getMissionLevel, getStars} from "../../utils/mission.data";
 import {missionUrl, URL} from "../../App";
 import {getEnemyGunTypes} from "../../utils/enemy";
+import {getRangeLevel, RANGE_TARGETS, TARGETS_PER_ROW} from "../../utils/range.data";
+import {GRENADE, MINE} from "../../utils/explosives";
+
+/** Header damage tags of the explosives, worked out from their settings. */
+const GRENADE_STEPS = GRENADE.damageSteps || [[GRENADE.radius, GRENADE.damage]];
+const GRENADE_DAMAGE_LABEL = `${GRENADE_STEPS[0][1]}–${GRENADE_STEPS.at(-1)[1]} 💥 🧱`;
+const GRENADE_DAMAGE_TITLE = 'Grenade damage by distance from the blast: '
+    + GRENADE_STEPS.map(([px, damage]) => `${damage} within ${px} px`).join(', ')
+    + `. Walls within ${GRENADE.blockRadius} px take up to ${GRENADE.blockDamage}.`
+    + ` You take ${GRENADE.selfDamage * 100}% if you are caught in it.`;
+const MINE_DAMAGE_LABEL = `${MINE.damage}–${Math.round(MINE.damage / 2)} 💥`;
+const MINE_DAMAGE_TITLE = `Mine damage: ${MINE.damage} in the middle, falling to ${Math.round(MINE.damage / 2)}`
+    + ` at ${MINE.radius} px from it.`
+    + ` You take ${MINE.selfDamage * 100}% if you are caught in it.`;
 
 /** The level to play, classic or mission, as game.start() expects it. */
-function useCurrentLevel() {
+function useCurrentLevel(isRange) {
     const {playMode, selectedLevel, selectedMissionId, selectedMissionLevel, levels} = useSelector(state => state.app);
+    if (isRange) return getRangeLevel();
     return playMode === PLAY_MODE.MISSION
         ? getMissionLevel(selectedMissionId, selectedMissionLevel)
         : levels[selectedLevel];
@@ -86,7 +109,8 @@ function useStartLevel(setResult) {
     };
 }
 
-const PlayRoomPage = () => {
+/** isRange: the shooting range (/range) instead of the selected level. */
+const PlayRoomPage = ({isRange = false}) => {
     const {
         isShowSettings,
         isUserDead,
@@ -102,7 +126,7 @@ const PlayRoomPage = () => {
     } = useSelector(state => state.app);
 
     const dispatch = useDispatch();
-    const level = useCurrentLevel();
+    const level = useCurrentLevel(isRange);
     const [result, setResult] = useState(null);
     const [runId, setRunId] = useState(0);
     const startLevel = useStartLevel(setResult);
@@ -156,6 +180,7 @@ const PlayRoomPage = () => {
                 <CanvasBoard id="canvas_game_board"/>
                 <ZoomControls/>
                 <GameControls disabled={isUserDead || !!result}/>
+                {level.isRange && <RangePanel runId={runId}/>}
                 {level.isMission && (
                     <LevelBanner key={runId}>
                         <small>{level.missionTitle} · Level {level.levelIndex + 1}</small>
@@ -285,7 +310,9 @@ const Header = ({level}) => {
                 <Avatar ref={avatarRef}/>
                 <StatusPanel>
                     <div>
-                        {level.isMission ? `MISSION ${level.levelIndex + 1}/${level.levelCount}` : `LEVEL ${selectedLevel + 1}`}
+                        {level.isRange
+                            ? 'SHOOTING RANGE'
+                            : level.isMission ? `MISSION ${level.levelIndex + 1}/${level.levelCount}` : `LEVEL ${selectedLevel + 1}`}
                         {level.isMission && <small> · GANGSTERS LEFT {targetsLeft}</small>}
                     </div>
                     <HealthRow>
@@ -309,16 +336,22 @@ const Header = ({level}) => {
                     <BottleIcon/>
                     <span>×{healthBottles}</span>
                 </HudBottleButton>
-                <ExplosiveCounter $empty={!grenades} title="Grenades: press G to throw one at the mouse">
-                    <GrenadeIcon/>
-                    <span>×{grenades}</span>
-                    <kbd>G</kbd>
-                </ExplosiveCounter>
-                <ExplosiveCounter $empty={!mines} title="Mines: press F to put one under you. It goes off when an enemy steps on it">
-                    <MineIcon/>
-                    <span>×{mines}</span>
-                    <kbd>F</kbd>
-                </ExplosiveCounter>
+                <ExplosiveColumn>
+                    <ExplosiveCounter $empty={!grenades} title="Grenades: press G to throw one at the mouse">
+                        <GrenadeIcon/>
+                        <span>×{grenades}</span>
+                        <kbd>G</kbd>
+                    </ExplosiveCounter>
+                    <ExplosiveDamage title={GRENADE_DAMAGE_TITLE}>{GRENADE_DAMAGE_LABEL}</ExplosiveDamage>
+                </ExplosiveColumn>
+                <ExplosiveColumn>
+                    <ExplosiveCounter $empty={!mines} title="Mines: press F to put one under you. It goes off when an enemy steps on it">
+                        <MineIcon/>
+                        <span>×{mines}</span>
+                        <kbd>F</kbd>
+                    </ExplosiveCounter>
+                    <ExplosiveDamage title={MINE_DAMAGE_TITLE}>{MINE_DAMAGE_LABEL}</ExplosiveDamage>
+                </ExplosiveColumn>
                 {boostSeconds > 0 && (
                     <BoostTimer title="Damage x2">
                         <BoltIcon/>
@@ -379,6 +412,123 @@ const GameControls = ({disabled}) => {
                 </button>
             </GamePanel>
         </>
+    );
+};
+
+// keep focus on the board: W/A/S/D and SPACE must not go to the panel
+const keepFocus = e => e.preventDefault();
+
+const RANGE_TOGGLES = [
+    {key: 'fightBack', label: 'Targets move and shoot'},
+    {key: 'god', label: 'God mode (no damage)'},
+    {key: 'infiniteAmmo', label: 'Endless ammo, grenades, mines'},
+    {key: 'autoRespawn', label: 'Killed targets come back'},
+];
+
+/**
+ * Shooting range: every enemy and animal stands in its own row. Pick a gun (keys 1-0 or the gun list),
+ * go to a row and shoot; each kill shows what it took.
+ */
+const RangePanel = ({runId}) => {
+    const [isOpen, setIsOpen] = useState(true);
+    const [row, setRow] = useState(0);
+    const [options, setOptions] = useState({fightBack: false, god: true, infiniteAmmo: true, autoRespawn: true});
+    const [records, setRecords] = useState([]);
+
+    // Options go to the game now and after every restart (TRY AGAIN makes a new range).
+    useEffect(() => {
+        if (!game.range) return;
+        game.range.passive = !options.fightBack;
+        game.range.god = options.god;
+        game.range.infiniteAmmo = options.infiniteAmmo;
+        game.range.autoRespawn = options.autoRespawn;
+    }, [options, runId]);
+
+    // Kill records from the game loop.
+    useEffect(() => {
+        const id = setInterval(() => {
+            const list = game.range?.records || [];
+            setRecords(prev => prev.length === list.length && prev[0]?.id === list[0]?.id ? prev : [...list]);
+        }, 200);
+        return () => clearInterval(id);
+    }, []);
+
+    if (!isOpen) {
+        return <RangeCollapsed type="button" onMouseDown={keepFocus} onClick={() => setIsOpen(true)}>RANGE ▸</RangeCollapsed>;
+    }
+
+    const option = (target, index) => (
+        <option key={index} value={index}>{target.label} · {target.health} HP</option>
+    );
+    const gunnerRows = RANGE_TARGETS.map((target, index) => [target, index]).filter(([t]) => !t.isAnimal);
+    const animalRows = RANGE_TARGETS.map((target, index) => [target, index]).filter(([t]) => t.isAnimal);
+
+    return (
+        <RangePanelWrapper>
+            <h3>
+                SHOOTING RANGE
+                <RangeChip type="button" style={{flex: 'none'}} onMouseDown={keepFocus} onClick={() => setIsOpen(false)}
+                           title="Hide the panel">◂</RangeChip>
+            </h3>
+            <p style={{margin: 0, opacity: 0.8}}>
+                Every enemy look and animal has its own row, {TARGETS_PER_ROW} in each. Pick a gun with keys 1-0
+                or at the top right, walk along the rows and shoot.
+            </p>
+            <div>
+                <label htmlFor="range-row">GO TO ROW</label>
+                <select id="range-row" value={row} onChange={e => {
+                    const index = Number(e.target.value);
+                    setRow(index);
+                    game.moveUserToRangeRow(index);
+                    e.target.blur();   // W/S on a focused select would change the row
+                }}>
+                    <optgroup label="People">{gunnerRows.map(([target, index]) => option(target, index))}</optgroup>
+                    <optgroup label="Animals">{animalRows.map(([target, index]) => option(target, index))}</optgroup>
+                </select>
+            </div>
+            <RangeActions>
+                <button type="button" data-primary onMouseDown={keepFocus} onClick={() => game.respawnRangeTargets()}
+                        title="Every target back, at full health">RESPAWN ALL</button>
+            </RangeActions>
+            <RangeChips>
+                {RANGE_TOGGLES.map(({key, label}) => (
+                    <RangeChip key={key} type="button" $wide $on={options[key]} onMouseDown={keepFocus}
+                               onClick={() => setOptions(prev => ({...prev, [key]: !prev[key]}))}>
+                        {options[key] ? '☑' : '☐'} {label}
+                    </RangeChip>
+                ))}
+            </RangeChips>
+            <h3 style={{fontSize: 16}}>
+                KILLS
+                {records.length > 0 && (
+                    <RangeChip type="button" style={{flex: 'none', fontSize: 12}} onMouseDown={keepFocus}
+                               onClick={() => {
+                                   game.range.records = [];
+                                   setRecords([]);
+                               }}>RESET</RangeChip>
+                )}
+            </h3>
+            <RangeResults>
+                {records.length ? (
+                    <table>
+                        <thead>
+                        <tr><th>Target</th><th>Gun</th><th>Hits</th><th>Dmg</th><th>Time</th></tr>
+                        </thead>
+                        <tbody>
+                        {records.map(record => (
+                            <tr key={record.id}>
+                                <td>{record.target}</td>
+                                <td>{record.weapon}</td>
+                                <td>{record.hits}</td>
+                                <td title={`${record.health} HP`}>{record.damage}</td>
+                                <td>{record.time}s</td>
+                            </tr>
+                        ))}
+                        </tbody>
+                    </table>
+                ) : <p>Shoot a target: every kill shows the gun, hits, damage and time from the first hit.</p>}
+            </RangeResults>
+        </RangePanelWrapper>
     );
 };
 

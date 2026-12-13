@@ -12,6 +12,17 @@
  * - A hit always gives you away.
  * - Calm enemies keep their gun lowered.
  */
+/*
+ * Animals (tiger, bear, elephant and the snow ones) have their own rules, see updateAnimal():
+ * - They attack anyone (the player, another animal, a cat, dog or rat) that comes within
+ *   their aggression radius: the gap between the two bodies, in px. Without a radius an animal never starts a fight.
+ * - An animal starts fights only after the player has seen it (game marks it seenByUser):
+ *   nothing happens off screen, the fights are for the player to watch.
+ * - Hurt by anyone, they fight back.
+ * - Herd animals (elephants, mammoths) walk together and defend each other.
+ *   A lone one placed on a level may bring a companion or two (makeHerds).
+ * - Now and then a calm animal walks off the map: to the nearest edge, where it disappears (its herd goes too).
+ */
 import {Unit} from './unit';
 import {
     enemy_flamethrower,
@@ -32,9 +43,10 @@ import {game} from './game';
 import {isLineClear, isOnBlock, isUnutVisiable} from './utils';
 import {WALL_SOUND_FACTOR} from './gun';
 import {style} from './settings';
-import {drawAlertMarker, drawDeadUnit, drawHearingArea, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
+import {drawAlertMarker, drawDeadUnit, drawProtectedRadius, drawHearingArea, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
 import {drawAnimal, drawDeadAnimal} from './animal-sprites';
 import {playAnimalSound} from './animal-sounds';
+import {GRENADE} from './explosives';
 
 const deg = d => d * Math.PI / 180;
 
@@ -43,6 +55,14 @@ export const ENEMY_STATE = {
     SUSPICIOUS: 'SUSPICIOUS',
     ALERT: 'ALERT',
 };
+
+// Gunners carry 1-2 grenades and now and then throw one at the player they see.
+const ENEMY_GRENADES = [1, 2];
+const GRENADE_MIN_DISTANCE = 110;   // px - closer than that it would hurt the thrower: shoot instead
+const GRENADE_THINK_TIME = 1500;    // ms between two "throw one?" thoughts
+const GRENADE_CHANCE = 0.25;        // at each thought
+const GRENADE_COOLDOWN = 8000;      // ms after a throw before the next one
+const GRENADE_MISS = 18;            // px - how far off the throw can land
 
 const MEMORY_TIME = 3500;        // ms an alerted enemy keeps hunting after losing sight of you
 const SUSPICIOUS_TIME = 3000;    // ms it looks at a noise before calming down
@@ -57,6 +77,27 @@ const BODY_RADIUS = style.user.dorRadius;
 export const VIEW_ANGLE = deg(130); // field of view in front of the face - the same for everyone
 export const HEAR_STEPS_DISTANCE = 20; // px - steps behind the back (out of the view cone) are heard this close
 const STEP_SOUND_TIME = 150;           // ms - a unit that moved this recently makes step sounds
+const FIGHT_GIVE_UP_DISTANCE = 700;    // px - an animal stops chasing when the foe gets this far
+const FIGHT_GIVE_UP_TIME = 15000;      // ms - and after this long
+const HERD_DISTANCE = 4;               // cells - herd animals this close at the start make one herd
+const HERD_KEEP_UP = 110;              // px - a herd member walks back to the leader when this far
+const USER_BODY = 20;                  // px - the player's body radius for animal fights
+const LEAVE_CHECK_TIME = [20000, 40000];   // ms between two "shall I go?" thoughts of a calm animal
+const LEAVE_CHANCE = 0.3;
+const HERD_COMPANION_CHANCE = 0.5;     // a lone herd animal brings 1-2 companions
+
+let soloCounter = 0;
+
+function isAliveFoe(foe) {
+    if (!foe) return false;
+    return foe.isCritter ? foe.health > 0 : !foe.isDead();
+}
+
+function bodyRadiusOf(foe) {
+    if (foe.isCritter) return foe.radius;
+    if (foe === game.user) return USER_BODY;
+    return foe.config?.hitRadius || 20;
+}
 
 /** Is the unit walking right now (its steps can be heard)? */
 export function isStepping(unit, now) {
@@ -134,31 +175,37 @@ export const ENEMY_KINDS = {
         fireInterval: 1100, burst: 2, burstGap: 250, range: 450, turnTime: 0.8, viewDistance: 520,
     },
     [ENEMY_KIND.TIGER]: {
-        ...ANIMAL, label: 'Tiger', health: 35, footprint: FOOTPRINT.PAW,
+        ...ANIMAL, label: 'Tiger', health: 35, footprint: FOOTPRINT.TIGER,
         fov: VIEW_ANGLE, viewDistance: 380, turnTime: 0.5, hitRadius: 24,
-        patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 15, attackRate: 700, reach: 46,
+        patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 20, attackRate: 700, reach: 46,
+        aggroRadius: 80,
     },
     [ENEMY_KIND.BEAR]: {
-        ...ANIMAL, label: 'Bear', health: 45, footprint: FOOTPRINT.BEAR,
+        ...ANIMAL, label: 'Bear', health: 65, footprint: FOOTPRINT.BEAR,
         fov: VIEW_ANGLE, viewDistance: 300, turnTime: 1, hitRadius: 28,
-        patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 20, attackRate: 1000, reach: 50,
+        patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 25, attackRate: 1000, reach: 50,
+        aggroRadius: 160,
     },
     [ENEMY_KIND.ELEPHANT]: {
-        ...ANIMAL, label: 'Elephant', health: 50, footprint: FOOTPRINT.ELEPHANT,
+        ...ANIMAL, label: 'Elephant', health: 70, footprint: FOOTPRINT.ELEPHANT,
         fov: VIEW_ANGLE, viewDistance: 260, turnTime: 1.6, hitRadius: 38,
-        patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 25, attackRate: 1400, reach: 66, aggro: 'hurt',
+        patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 30, attackRate: 1400, reach: 66,
+        herd: true,
     },
 };
 
 // Animals of the north: copies of the desert animals with their own look (sprite + palette).
 ENEMY_KINDS[ENEMY_KIND.SNOW_LEOPARD] = {
     ...ENEMY_KINDS[ENEMY_KIND.TIGER], label: 'Snow leopard', sprite: ENEMY_KIND.TIGER, palette: 'snow',
+    aggroRadius: 160, footprint: FOOTPRINT.SNOW_LEOPARD,
 };
 ENEMY_KINDS[ENEMY_KIND.POLAR_BEAR] = {
-    ...ENEMY_KINDS[ENEMY_KIND.BEAR], label: 'Polar bear', sprite: ENEMY_KIND.BEAR, palette: 'snow', health: 55,
+    ...ENEMY_KINDS[ENEMY_KIND.BEAR], label: 'Polar bear', sprite: ENEMY_KIND.BEAR, palette: 'snow', health: 75,
+    aggroRadius: 240, footprint: FOOTPRINT.POLAR_BEAR,
 };
 ENEMY_KINDS[ENEMY_KIND.MAMMOTH] = {
-    ...ENEMY_KINDS[ENEMY_KIND.ELEPHANT], label: 'Mammoth', sprite: ENEMY_KIND.ELEPHANT, palette: 'snow', health: 55,
+    ...ENEMY_KINDS[ENEMY_KIND.ELEPHANT], label: 'Mammoth', sprite: ENEMY_KIND.ELEPHANT, palette: 'snow', health: 75,
+    footprint: FOOTPRINT.MAMMOTH,
 };
 
 /** Smallest signed difference between two angles, in -PI..PI. */
@@ -188,6 +235,12 @@ export class Enemy extends Unit {
         this.isAnimal = config.isAnimal;
         this.isTarget = config.isTarget;
         this.footprint = config.footprint;
+        this.isUnarmed = !!config.unarmed;   // shooting range dummy: no gun, never shoots
+        this.grenadeCount = config.isAnimal || this.isUnarmed ? 0
+            : ENEMY_GRENADES[0] + Math.floor(Math.random() * (ENEMY_GRENADES[1] - ENEMY_GRENADES[0] + 1));
+        this.nextGrenadeAt = 0;
+        this.group = options.group ?? `solo_${++soloCounter}`;   // herd animals share one
+        this.foe = null;                     // animals: who it fights now
         this.calmMove = options.move || 'stand';
 
         this.angle = options.facing || 0;
@@ -221,6 +274,10 @@ export class Enemy extends Unit {
         this.scanPhase = Math.random() * Math.PI * 2;
         // not all at once: the first look around comes at a random moment
         this.nextLookAt = performance.now() + Math.random() * LOOK_AROUND_TIME;
+        this.leaveExit = null;               // animals: the edge cell it walks to, to leave the map
+        this.hasLeft = false;
+        this.nextLeaveCheckAt = performance.now() + LEAVE_CHECK_TIME[0]
+            + Math.random() * (LEAVE_CHECK_TIME[1] - LEAVE_CHECK_TIME[0]);
     }
 
     isDead() {
@@ -231,8 +288,12 @@ export class Enemy extends Unit {
         return Math.hypot(x - this.x, y - this.y) <= this.config.hitRadius;
     }
 
-    /** Called by a bullet of the player. */
+    /** Called by a bullet or a blast of the player. */
     onHit() {
+        if (this.isAnimal) {
+            this.onAttacked(game.user);
+            return;
+        }
         this.provoked = true;
         this.becomeAlert(performance.now());
         this.lastSeen = {x: game.user.x, y: game.user.y};
@@ -244,7 +305,7 @@ export class Enemy extends Unit {
      * a third of it when a wall is in between. The enemy turns to the sound, gun ready.
      */
     onNoise(x, y, soundDistance, now) {
-        if (!this.provoked || this.state === ENEMY_STATE.ALERT) {
+        if (this.isAnimal || !this.provoked || this.state === ENEMY_STATE.ALERT) {   // animals go by their radius
             return;
         }
         const distance = Math.hypot(x - this.x, y - this.y);
@@ -332,6 +393,10 @@ export class Enemy extends Unit {
         if (this.isDead()) {
             return;
         }
+        if (this.isAnimal) {
+            this.updateAnimal(dt, now);
+            return;
+        }
         const user = game.user;
         const distance = Math.hypot(user.x - this.x, user.y - this.y);
         const angleToUser = Math.atan2(user.y - this.y, user.x - this.x);
@@ -373,7 +438,7 @@ export class Enemy extends Unit {
                     if (runs && distance > this.config.range) {
                         heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now);
                     }
-                    this.tryShoot(now, distance, angleToUser);
+                    if (!this.tryThrowGrenade(now, distance)) this.tryShoot(now, distance, angleToUser);
                 }
             } else {
                 const {x, y} = this.lastSeen;
@@ -421,6 +486,143 @@ export class Enemy extends Unit {
         this.turnTo(targetAngle, dt);
 
         if (this.attackFlash > 0) this.attackFlash -= 1;
+    }
+
+    // ------------------------------------------------------------------ animals
+
+    /** Everyone an animal may fight: the player, other animals (not its own herd), cats, dogs and rats. */
+    animalFoes() {
+        return [
+            game.user,
+            ...game.enemies.filter(other => other !== this && other.isAnimal && other.group !== this.group),
+            ...(game.critters?.list || []),
+        ].filter(isAliveFoe);
+    }
+
+    /** Gap between the bodies, px. */
+    gapTo(foe) {
+        return Math.hypot(foe.x - this.x, foe.y - this.y) - this.config.hitRadius - bodyRadiusOf(foe);
+    }
+
+    /** Gap at which the animal reaches the foe with its bite / claws / trunk. */
+    biteGap() {
+        return Math.max(4, this.config.reach - this.config.hitRadius - USER_BODY + 4);
+    }
+
+    herdMembers() {
+        return game.enemies.filter(other => other !== this && other.group === this.group && !other.isDead());
+    }
+
+    /** The first living member of the herd leads; null when this animal leads or walks alone. */
+    herdLeader() {
+        if (!this.config.herd) return null;
+        const leader = game.enemies.find(other => other.group === this.group && !other.isDead());
+        return leader && leader !== this ? leader : null;
+    }
+
+    /** Start (or keep) fighting a foe. A herd joins in. */
+    fight(foe, now = performance.now(), spread = true) {
+        if (!isAliveFoe(foe) || foe === this) return;
+        if (this.foe !== foe) this.voice('attack');
+        this.foe = foe;
+        this.giveUpAt = now + FIGHT_GIVE_UP_TIME;
+        if (spread && this.config.herd) {
+            this.herdMembers().forEach(member => member.fight(foe, now, false));
+        }
+    }
+
+    /** Hurt by someone (a bullet, a blast, a bite): fight back. */
+    onAttacked(attacker) {
+        if (this.isDead() || !attacker || attacker === this) return;
+        this.fight(attacker);
+    }
+
+    updateAnimal(dt, now) {
+        const foe = this.foe;
+        if (foe && (!isAliveFoe(foe) || now > this.giveUpAt
+            || Math.hypot(foe.x - this.x, foe.y - this.y) > FIGHT_GIVE_UP_DISTANCE)) {
+            this.foe = null;
+        }
+        // Anyone within the aggression radius is attacked, but only once the player has seen this animal.
+        if (!this.foe && this.config.aggroRadius && this.seenByUser) {
+            const near = this.animalFoes()
+                .map(other => ({other, gap: this.gapTo(other)}))
+                .filter(({gap}) => gap <= this.config.aggroRadius)
+                .sort((a, b) => a.gap - b.gap)[0];
+            if (near) this.fight(near.other, now);
+        }
+
+        let targetAngle = this.angle;
+        let heading = null;
+        if (this.foe) {
+            this.state = ENEMY_STATE.ALERT;
+            const target = this.foe;
+            const toFoe = Math.atan2(target.y - this.y, target.x - this.x);
+            const gap = this.gapTo(target);
+            targetAngle = toFoe;
+            if (gap > this.biteGap() * 0.6) {
+                heading = this.goTo(target.x, target.y, this.config.chaseSpeed, now);
+            }
+            this.tryBite(now, target, gap, toFoe);
+            if (heading !== null && gap > this.biteGap()) targetAngle = heading;
+        } else {
+            this.state = ENEMY_STATE.CALM;
+            const leader = this.herdLeader();
+            if (!leader) this.thinkOfLeaving(now);
+            if (this.leaveExit !== null) {
+                const exit = game.grid.center(this.leaveExit);
+                if (Math.hypot(exit.x - this.x, exit.y - this.y) < 8) {
+                    this.hasLeft = true;   // off the map: the game removes it
+                    return;
+                }
+                heading = this.goTo(exit.x, exit.y, this.config.patrolSpeed, now);
+            } else if (leader && Math.hypot(leader.x - this.x, leader.y - this.y) > HERD_KEEP_UP) {
+                heading = this.goTo(leader.x, leader.y, this.config.patrolSpeed * 1.15, now);   // keep up with the herd
+            } else if (!leader && this.calmMove === 'patrol') {
+                this.lookAround(now);
+                heading = this.patrol(now);
+                if (heading === null) {
+                    targetAngle = this.baseFacing + Math.sin(now / 900 + this.scanPhase) * 0.6;
+                }
+            } else {
+                this.lookAround(now);
+                targetAngle = leader ? leader.angle : this.baseFacing;
+            }
+            if (heading !== null) targetAngle = heading;
+        }
+        this.turnTo(targetAngle, dt);
+        if (this.attackFlash > 0) this.attackFlash -= 1;
+    }
+
+    /** A calm animal (or a herd leader) sometimes decides to go away: to the nearest free edge cell. */
+    thinkOfLeaving(now) {
+        if (game.range || this.leaveExit !== null || now < this.nextLeaveCheckAt) return;
+        this.nextLeaveCheckAt = now + LEAVE_CHECK_TIME[0] + Math.random() * (LEAVE_CHECK_TIME[1] - LEAVE_CHECK_TIME[0]);
+        if (Math.random() >= LEAVE_CHANCE) return;
+        const exit = nearestEdgeCell(this.x, this.y);
+        if (exit === null) return;
+        this.leaveExit = exit;
+        if (this.config.herd) this.herdMembers().forEach(member => member.leaveExit = exit);   // the herd goes too
+    }
+
+    /** Bite / claws / trunk: the player, another animal or a cat, dog or rat. */
+    tryBite(now, foe, gap, toFoe) {
+        if (now < this.nextAttackAt || gap > this.biteGap()) return;
+        if (Math.abs(angleDiff(this.angle, toFoe)) > 0.9) return;
+        this.voice('attack', 2500);
+        this.attackFlash = 10;
+        this.nextAttackAt = now + this.config.attackRate;
+        const damage = this.config.damage;
+        if (foe === game.user) {
+            game.hurtUser(damage, {x: this.x, y: this.y});
+        } else if (foe.isCritter) {
+            foe.health -= damage;
+            foe.onHurt(this, this);
+        } else {
+            foe.health -= damage;
+            if (foe.isDead()) foe.killedByCritter = true;   // killed by an animal: not the player's kill
+            foe.onAttacked?.(this);
+        }
     }
 
     /** Calm enemies (standing ones too) turn LOOK_AROUND_ANGLE to a random side every LOOK_AROUND_TIME. */
@@ -531,7 +733,22 @@ export class Enemy extends Unit {
         return heading;
     }
 
+    /** Sometimes throw a grenade at the player it sees (not too close, within throwing range). */
+    tryThrowGrenade(now, distance) {
+        if (this.grenadeCount <= 0 || now < this.nextGrenadeAt) return false;
+        if (distance < GRENADE_MIN_DISTANCE || distance > GRENADE.range) return false;
+        this.nextGrenadeAt = now + GRENADE_THINK_TIME;
+        if (Math.random() >= GRENADE_CHANCE) return false;
+        const miss = Math.random() * GRENADE_MISS, missAngle = Math.random() * Math.PI * 2;
+        game.throwEnemyGrenade(this, game.user.x + Math.cos(missAngle) * miss, game.user.y + Math.sin(missAngle) * miss);
+        this.grenadeCount -= 1;
+        this.nextGrenadeAt = now + GRENADE_COOLDOWN;
+        this.nextShotAt = Math.max(this.nextShotAt, now + 700);   // the throw takes a moment
+        return true;
+    }
+
     tryShoot(now, distance, angleToUser) {
+        if (this.isUnarmed) return;
         if (now < this.nextShotAt || distance > this.weapon.maxDistance * 0.95) {
             return;
         }
@@ -588,8 +805,14 @@ export class Enemy extends Unit {
         }
     }
 
+    /** Animals with an aggression radius: the area they attack anyone in. */
+    renderProtectedRadius(ctx) {
+        if (this.isDead() || !this.isAnimal || !this.config.aggroRadius) return;
+        drawProtectedRadius(ctx, this.x, this.y, this.config.hitRadius + this.config.aggroRadius, !!this.foe);
+    }
+
     renderCone(ctx) {
-        if (this.isDead() || !this.provoked) {
+        if (this.isDead() || !this.provoked || this.isAnimal) {   // animals go by their aggression radius
             return;
         }
         drawVisionCone(ctx, this.x, this.y, this.angle, this.config.fov, this.sightDistance(),
@@ -602,7 +825,7 @@ export class Enemy extends Unit {
             return;
         }
         const offsetY = this.sprite === ENEMY_KIND.ELEPHANT ? 14 : 0;
-        drawUnitBars(ctx, this, {showAmmoText: false, showAmmoBar: !this.isAnimal, offsetY});
+        drawUnitBars(ctx, this, {showAmmoText: false, showAmmoBar: !this.isAnimal && !this.isUnarmed, offsetY});
         const mark = {[ENEMY_STATE.ALERT]: '!', [ENEMY_STATE.SUSPICIOUS]: '?'}[this.state];
         if (mark) {
             drawAlertMarker(ctx, this.x, this.y - 64 - offsetY - (this.isAnimal ? 3 : 14), mark);
@@ -624,8 +847,67 @@ export function getEnemyGunTypes(levelEnemies) {
  * Create mission enemies from parsed level data ({kind, index, facing, ...}).
  */
 export function createMissionEnemies(levelEnemies) {
-    return levelEnemies.map(({index, ...options}) => {
+    const enemies = levelEnemies.map(({index, ...options}) => {
         const {x, y} = game.grid.center(index);
         return new Enemy(x, y, options);
     });
+    makeHerds(enemies);
+    return enemies;
+}
+
+/** The free cell on the map border closest to (x, y), or null. */
+function nearestEdgeCell(x, y) {
+    const grid = game.grid;
+    let best = null, bestDistance = Infinity;
+    for (let row = 0; row < grid.rows; row++) {
+        for (let col = 0; col < grid.cols; col++) {
+            if (row !== 0 && row !== grid.rows - 1 && col !== 0 && col !== grid.cols - 1) continue;
+            const index = row * grid.cols + col;
+            if (!grid.isFree(index)) continue;
+            const c = grid.center(index);
+            const distance = Math.hypot(c.x - x, c.y - y);
+            if (distance < bestDistance) {
+                best = index;
+                bestDistance = distance;
+            }
+        }
+    }
+    return best;
+}
+
+/** Herd animals of one kind standing close together at the start become one herd (one group). */
+function makeHerds(enemies) {
+    addHerdCompanions(enemies);
+    const near = HERD_DISTANCE * Math.max(game.grid.stepX, game.grid.stepY);
+    const herdAnimals = enemies.filter(enemy => enemy.config.herd);
+    herdAnimals.forEach(enemy => {
+        // join the herd of a close animal of the same kind that already has one
+        const mate = herdAnimals.find(other => other !== enemy && other.kind === enemy.kind
+            && other.group.startsWith('herd_') && Math.hypot(other.x - enemy.x, other.y - enemy.y) <= near);
+        enemy.group = mate ? mate.group : `herd_${++soloCounter}`;
+    });
+}
+
+/** A herd animal placed alone may bring 1-2 companions of its kind into free cells next to it. */
+function addHerdCompanions(enemies) {
+    if (game.range) return;
+    const grid = game.grid;
+    const taken = new Set(enemies.map(enemy => grid.cellOf(enemy.x, enemy.y)));
+    const near = HERD_DISTANCE * Math.max(grid.stepX, grid.stepY);
+    enemies
+        .filter(enemy => enemy.config.herd)
+        .filter(enemy => !enemies.some(other => other !== enemy && other.kind === enemy.kind
+            && Math.hypot(other.x - enemy.x, other.y - enemy.y) <= near))
+        .filter(() => Math.random() < HERD_COMPANION_CHANCE)
+        .forEach(enemy => {
+            const count = 1 + Math.floor(Math.random() * 2);
+            grid.neighbors(grid.cellOf(enemy.x, enemy.y))
+                .filter(cell => !taken.has(cell))
+                .slice(0, count)
+                .forEach(cell => {
+                    taken.add(cell);
+                    const {x, y} = grid.center(cell);
+                    enemies.push(new Enemy(x, y, {kind: enemy.kind, move: enemy.calmMove, facing: enemy.angle}));
+                });
+        });
 }
