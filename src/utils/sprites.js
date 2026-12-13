@@ -1005,10 +1005,10 @@ export function drawBurning(ctx, x, y, size, left, now) {
 }
 
 /**
- * A frozen unit: icy shell over the body, crystals and a ring that shows the time left.
- * part: 0..1 of the freeze time left.
+ * A frozen unit: icy shell over the body, crystals, a ring and seconds left next to the unit.
+ * part: 0..1 of the freeze time left, leftMs: ms left.
  */
-export function drawFrozen(ctx, x, y, size, part) {
+export function drawFrozen(ctx, x, y, size, part, leftMs) {
     ctx.save();
     ctx.globalAlpha = 0.55;
     ctx.fillStyle = '#bfe8ff';
@@ -1032,6 +1032,20 @@ export function drawFrozen(ctx, x, y, size, part) {
     ctx.beginPath();
     ctx.arc(x, y, size + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part);
     ctx.stroke();
+
+    // seconds left, counting down: 4s, 3s, 2s, 1s
+    const text = `${Math.ceil(leftMs / 1000)}s`;
+    const tx = x + size + 14;
+    const ty = y;
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 28px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#123247';
+    ctx.strokeText(text, tx, ty);
+    ctx.fillStyle = '#bfe8ff';
+    ctx.fillText(text, tx, ty);
     ctx.restore();
 }
 

@@ -333,14 +333,9 @@ const Header = ({level}) => {
     )
 }
 
-/** Map zoom: buttons here, also +/- keys and the mouse wheel (the game handles those). */
+/** Map zoom: only these buttons (no mouse wheel, no keys). */
 const ZoomControls = () => {
     const [zoom, setZoom] = useState(game.zoom);
-
-    useEffect(() => {
-        const id = setInterval(() => setZoom(game.zoom), 200);   // keys and wheel change it too
-        return () => clearInterval(id);
-    }, []);
 
     const change = steps => setZoom(game.changeZoom(steps));
     // keep focus on the board: SPACE (reload) must not press these buttons
@@ -348,10 +343,10 @@ const ZoomControls = () => {
 
     return (
         <ZoomPanel>
-            <button type="button" title="Zoom in (+)" onMouseDown={keepFocus}
+            <button type="button" title="Zoom in" onMouseDown={keepFocus}
                     disabled={zoom >= ZOOM.max} onClick={() => change(1)}>+</button>
             <span>{Math.round(zoom * 100)}%</span>
-            <button type="button" title="Zoom out (-)" onMouseDown={keepFocus}
+            <button type="button" title="Zoom out" onMouseDown={keepFocus}
                     disabled={zoom <= ZOOM.min} onClick={() => change(-1)}>−</button>
         </ZoomPanel>
     );

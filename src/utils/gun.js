@@ -90,8 +90,8 @@ export const weapon_gun4 = {
     reloadBulletAmount: 12,
     maxDistance: 900,
     soundDistance: 300, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 4,
-    freezeTime: 3000,  // a hit freezes the enemy for 3s: it can not move, turn or shoot
+    damage: 15,
+    freezeTime: 4000,  // a hit freezes the enemy for 4s: it can not move, turn or shoot
     bulletSpeed: 0.75, // plasma orbs fly a bit slower, so they are easy to see
     sound: {
         // no dedicated plasma sounds yet

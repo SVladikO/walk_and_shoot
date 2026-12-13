@@ -644,7 +644,8 @@ class Game {
         visibleEnemies.forEach(enemy => {
             const size = enemy.config?.hitRadius || 20;
             if (enemy.frozenUntil > now) {
-                drawFrozen(this.ctx, enemy.x, enemy.y, size + 4, (enemy.frozenUntil - now) / PLASMA_FREEZE_TIME);
+                drawFrozen(this.ctx, enemy.x, enemy.y, size + 4, (enemy.frozenUntil - now) / PLASMA_FREEZE_TIME,
+                    enemy.frozenUntil - now);
             }
             if (enemy.burnUntil > now) {
                 drawBurning(this.ctx, enemy.x, enemy.y, size * 1.6, enemy.burnUntil - now, now);
@@ -720,11 +721,7 @@ class Game {
                 self.user.reloadGun();        // reload weapon
             }
             const key = e.key.toLowerCase();
-            if (key === '+' || key === '=') {
-                self.changeZoom(1);
-            } else if (key === '-' || key === '_') {
-                self.changeZoom(-1);
-            } else if (key === 'g') {
+            if (key === 'g') {
                 self.throwGrenade();
             } else if (key === 'f') {
                 self.placeMine();
@@ -756,13 +753,12 @@ class Game {
 
         const onMouseUp = () => self.user.isShootEnabled = false;
 
-        // Mouse wheel over the board zooms the camera.
+        // Zoom only with the buttons in the bottom right corner: the mouse wheel does nothing,
+        // and ctrl + wheel / trackpad pinch must not zoom the whole browser window.
         const onWheel = e => {
-            if (e.target.tagName !== 'CANVAS' || !self.inPlay || !e.deltaY) {
-                return;
+            if (e.ctrlKey || e.target.tagName === 'CANVAS') {
+                e.preventDefault();
             }
-            e.preventDefault();
-            self.changeZoom(e.deltaY < 0 ? 1 : -1);
         };
         const disableOppositeMove = e => self.inPlay && self.user.disableMove(e.key)
 
