@@ -258,6 +258,46 @@ export const CanvasBoard = styled.canvas`
     left: 0;
 `;
 
+/** Map zoom buttons, bottom right over the board. */
+export const ZoomPanel = styled.div`
+    ${panel};
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    color: ${colors.cream};
+
+    button {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        font-size: 22px;
+        line-height: 1;
+        color: inherit;
+        background: transparent;
+        border: none;
+        cursor: pointer;
+
+        &:hover:not(:disabled) {
+            color: ${colors.sand};
+        }
+
+        &:disabled {
+            opacity: 0.35;
+            cursor: default;
+        }
+    }
+
+    span {
+        font-size: 11px;
+    }
+`;
+
 const bannerFade = keyframes`
     0% { opacity: 0; transform: translate(-50%, -12px); }
     10% { opacity: 1; transform: translate(-50%, 0); }

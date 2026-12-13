@@ -44,12 +44,13 @@ import {
     Title,
     Toggle,
     VolumeRow,
-    Wrapper
+    Wrapper,
+    ZoomPanel,
 } from './play-room.page.style.js'
 
 import {ReactComponent as SettingsIcon} from "../../img/icons/settings.svg";
 import GunList from "../../components/gun-list/gun-list";
-import {game} from "../../utils/game";
+import {game, ZOOM} from "../../utils/game";
 import {drawPortrait} from "../../utils/sprites";
 import {colors} from "../../utils/theme";
 import {PLAY_MODE} from "../../utils/types";
@@ -143,6 +144,7 @@ const PlayRoomPage = () => {
             <CanvasBoardWrapper id="canvas_board_wrapper">
                 <CanvasBoard id="static_canvas_game_board"/>
                 <CanvasBoard id="canvas_game_board"/>
+                <ZoomControls/>
                 {level.isMission && (
                     <LevelBanner key={runId}>
                         <small>{level.missionTitle} · Level {level.levelIndex + 1}</small>
@@ -327,6 +329,30 @@ const Header = ({level}) => {
         </HeaderWrapper>
     )
 }
+
+/** Map zoom: buttons here, also +/- keys and the mouse wheel (the game handles those). */
+const ZoomControls = () => {
+    const [zoom, setZoom] = useState(game.zoom);
+
+    useEffect(() => {
+        const id = setInterval(() => setZoom(game.zoom), 200);   // keys and wheel change it too
+        return () => clearInterval(id);
+    }, []);
+
+    const change = steps => setZoom(game.changeZoom(steps));
+    // keep focus on the board: SPACE (reload) must not press these buttons
+    const keepFocus = e => e.preventDefault();
+
+    return (
+        <ZoomPanel>
+            <button type="button" title="Zoom in (+)" onMouseDown={keepFocus}
+                    disabled={zoom >= ZOOM.max} onClick={() => change(1)}>+</button>
+            <span>{Math.round(zoom * 100)}%</span>
+            <button type="button" title="Zoom out (-)" onMouseDown={keepFocus}
+                    disabled={zoom <= ZOOM.min} onClick={() => change(-1)}>−</button>
+        </ZoomPanel>
+    );
+};
 
 const Settings = () => {
     let navigate = useNavigate();

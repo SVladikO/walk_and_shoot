@@ -51,12 +51,13 @@ const AIM_TOLERANCE = 0.12;      // rad - shoots only when the gun points at you
 const RUN_TOLERANCE = 1.0;       // rad - runs only when roughly facing the way
 const PATH_REFRESH = 250;        // ms between path recalculations
 const BODY_RADIUS = style.user.dorRadius;
+export const VIEW_ANGLE = deg(130); // field of view in front of the face - the same for everyone
 
 const GUNNER = {
     isAnimal: false,
     isTarget: true,              // level is complete when every target is dead
     footprint: FOOTPRINT.BOOT,
-    fov: deg(110),
+    fov: VIEW_ANGLE,
     viewDistance: 430,
     turnTime: 1,
     reaction: 350,               // ms from spotting you to the first shot
@@ -116,7 +117,7 @@ export const ENEMY_KINDS = {
     },
     [ENEMY_KIND.SNIPER]: {
         ...GUNNER, label: 'Sniper', weapon: enemy_sniper, health: 14, skin: 'raider',
-        fov: deg(50), viewDistance: 750, reaction: 700, fireInterval: 2600, range: 700, turnTime: 1.4,
+        viewDistance: 750, reaction: 700, fireInterval: 2600, range: 700, turnTime: 1.4,
     },
     [ENEMY_KIND.BOSS]: {
         ...GUNNER, label: 'Gang boss', weapon: enemy_laser, health: 70, skin: 'trooper',
@@ -124,17 +125,17 @@ export const ENEMY_KINDS = {
     },
     [ENEMY_KIND.TIGER]: {
         ...ANIMAL, label: 'Tiger', health: 10, footprint: FOOTPRINT.PAW,
-        fov: deg(140), viewDistance: 380, turnTime: 0.5, hitRadius: 24,
+        fov: VIEW_ANGLE, viewDistance: 380, turnTime: 0.5, hitRadius: 24,
         patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 3, attackRate: 700, reach: 46,
     },
     [ENEMY_KIND.BEAR]: {
         ...ANIMAL, label: 'Bear', health: 24, footprint: FOOTPRINT.BEAR,
-        fov: deg(120), viewDistance: 300, turnTime: 1, hitRadius: 28,
+        fov: VIEW_ANGLE, viewDistance: 300, turnTime: 1, hitRadius: 28,
         patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 5, attackRate: 1000, reach: 50,
     },
     [ENEMY_KIND.ELEPHANT]: {
         ...ANIMAL, label: 'Elephant', health: 45, footprint: FOOTPRINT.ELEPHANT,
-        fov: deg(110), viewDistance: 260, turnTime: 1.6, hitRadius: 38,
+        fov: VIEW_ANGLE, viewDistance: 260, turnTime: 1.6, hitRadius: 38,
         patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 8, attackRate: 1400, reach: 66, aggro: 'hurt',
     },
 };

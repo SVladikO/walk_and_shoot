@@ -899,6 +899,35 @@ export function drawVisionCone(ctx, x, y, angle, fov, distance, isAlert) {
     ctx.restore();
 }
 
+/**
+ * Player's field of view: everything outside the cone in front of the face is shaded,
+ * the cone edges are marked with dashed lines.
+ */
+export function drawPlayerViewCone(ctx, x, y, angle, fov, worldWidth, worldHeight) {
+    const radius = Math.hypot(worldWidth, worldHeight);
+    const from = angle - fov / 2;
+    const to = angle + fov / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-radius, -radius, radius * 3, radius * 3);
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, radius, from, to);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(20, 12, 8, 0.38)';
+    ctx.fill('evenodd');
+
+    ctx.setLineDash([8, 8]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 246, 220, 0.45)';
+    ctx.beginPath();
+    [from, to].forEach(a => {
+        ctx.moveTo(x + Math.cos(a) * 24, y + Math.sin(a) * 24);
+        ctx.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
+    });
+    ctx.stroke();
+    ctx.restore();
+}
+
 // ---------------------------------------------------------------- arena (static layer)
 
 let dotPattern = null;

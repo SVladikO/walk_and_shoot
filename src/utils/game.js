@@ -1,11 +1,11 @@
 import {isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawDroppedGun, drawExplosion, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {drawArena, drawDroppedGun, drawExplosion, drawPlayerViewCone, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
-import {createMissionEnemies} from "./enemy";
+import {createMissionEnemies, VIEW_ANGLE} from "./enemy";
 import {Footprints} from "./footprints";
 import {
     BOTTLE,
@@ -34,6 +34,16 @@ import {
 } from "./explosives";
 
 const distanceFromBorder = 70;
+const USER_FEEL_DISTANCE = 55;   // px - the player notices an enemy this close in any direction
+
+/** Camera zoom: < 1 shows more of the map. Kept between visits. */
+export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.8};
+const ZOOM_STORAGE_KEY = 'walk_and_shoot.zoom';
+
+function loadZoom() {
+    const saved = Number(window.localStorage?.getItem(ZOOM_STORAGE_KEY));
+    return saved >= ZOOM.min && saved <= ZOOM.max ? saved : ZOOM.default;
+}
 
 function getUserCoordinatesFromPosition({colIndex, rowIndex}, {screenStepX, screenStepY}) {
     // +1 because 0 is the first index in array
@@ -93,6 +103,8 @@ class Game {
         this.screenMouseY = 0;
         this.camX = 0;
         this.camY = 0;
+        this.zoom = loadZoom();
+        this.static_canvas_board.style.transformOrigin = '0 0';
 
         this.gameSpeed = gameSpeed;
         this.shootVolume = shootVolume;
@@ -228,20 +240,60 @@ class Game {
      * The static layer (world size) moves with CSS, the live layer draws with an offset.
      */
     updateCamera() {
-        const clamp = (value, max) => Math.max(0, Math.min(max, value));
-        this.camX = Math.round(clamp(this.user.x - this.boardWidth / 2, this.worldWidth - this.boardWidth));
-        this.camY = Math.round(clamp(this.user.y - this.boardHeigh / 2, this.worldHeight - this.boardHeigh));
-        this.static_canvas_board.style.transform = `translate(${-this.camX}px, ${-this.camY}px)`;
-        this.ctx.setTransform(1, 0, 0, 1, -this.camX, -this.camY);
+        const zoom = this.zoom;
+        this.viewWidth = this.boardWidth / zoom;     // world size seen on the screen
+        this.viewHeight = this.boardHeigh / zoom;
+        // Follow the player inside the map; a map smaller than the view stays centered.
+        const follow = (center, view, world) => view >= world
+            ? (world - view) / 2
+            : Math.max(0, Math.min(world - view, center - view / 2));
+        // Whole screen pixels, so the static and live layers never drift apart.
+        this.camX = Math.round(follow(this.user.x, this.viewWidth, this.worldWidth) * zoom) / zoom;
+        this.camY = Math.round(follow(this.user.y, this.viewHeight, this.worldHeight) * zoom) / zoom;
+        const shiftX = -this.camX * zoom, shiftY = -this.camY * zoom;
+        this.static_canvas_board.style.transform = `translate(${shiftX}px, ${shiftY}px) scale(${zoom})`;
+        this.ctx.setTransform(zoom, 0, 0, zoom, shiftX, shiftY);
         // The mouse stays on the screen while the world moves under it.
-        this.mousePositionX = this.screenMouseX + this.camX;
-        this.mousePositionY = this.screenMouseY + this.camY;
+        this.mousePositionX = this.toWorldX(this.screenMouseX);
+        this.mousePositionY = this.toWorldY(this.screenMouseY);
+    }
+
+    toWorldX(screenX) {
+        return screenX / this.zoom + this.camX;
+    }
+
+    toWorldY(screenY) {
+        return screenY / this.zoom + this.camY;
+    }
+
+    /** Change the camera zoom by `steps` (+ closer, - farther). */
+    changeZoom(steps) {
+        const zoom = Math.round((this.zoom + steps * ZOOM.step) * 100) / 100;
+        this.zoom = Math.max(ZOOM.min, Math.min(ZOOM.max, zoom));
+        window.localStorage?.setItem(ZOOM_STORAGE_KEY, String(this.zoom));
+        if (this.user) {
+            this.updateCamera();
+        }
+        return this.zoom;
     }
 
     /** Is a world point on the screen (with a margin)? */
+    /** The player sees an enemy only inside the view cone (or very close) and not through walls. */
+    isInUserView(enemy) {
+        const user = this.user;
+        const dx = enemy.x - user.x;
+        const dy = enemy.y - user.y;
+        if (Math.hypot(dx, dy) > USER_FEEL_DISTANCE) {
+            let diff = Math.atan2(dy, dx) - user.angle;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            if (Math.abs(diff) > VIEW_ANGLE / 2) return false;
+        }
+        return isUnutVisiable(enemy, this);
+    }
+
     isOnScreen(x, y, margin = 120) {
-        return x > this.camX - margin && x < this.camX + this.boardWidth + margin
-            && y > this.camY - margin && y < this.camY + this.boardHeigh + margin;
+        return x > this.camX - margin && x < this.camX + this.viewWidth + margin
+            && y > this.camY - margin && y < this.camY + this.viewHeight + margin;
     }
 
     /**
@@ -503,9 +555,13 @@ class Game {
 
         const visibleEnemies = this.enemies
             .filter(enemy => this.isOnScreen(enemy.x, enemy.y))
-            .filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy);
+            .filter(enemy => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(enemy));
 
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
+        if (!this.user.isDead()) {
+            drawPlayerViewCone(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE,
+                this.worldWidth || this.boardWidth, this.worldHeight || this.boardHeigh);
+        }
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
         if (!this.user.isDead()) {
             drawWeaponRange(this.ctx, this.user.x, this.user.y, this.user.angle, this.user.weapon);
@@ -559,8 +615,8 @@ class Game {
         const onMouseOver = e => {
             this.screenMouseX = e.clientX;
             this.screenMouseY = e.clientY;
-            this.mousePositionX = e.clientX + this.camX;
-            this.mousePositionY = e.clientY + this.camY;
+            this.mousePositionX = this.toWorldX(e.clientX);
+            this.mousePositionY = this.toWorldY(e.clientY);
             // Hand cursor over a bottle the player can take.
             const item = this.bottles && (getBottleAt(this.bottles, this.mousePositionX, this.mousePositionY)
                 || this.getDroppedGunAt(this.mousePositionX, this.mousePositionY));
@@ -573,7 +629,11 @@ class Game {
                 self.user.reloadGun();        // reload weapon
             }
             const key = e.key.toLowerCase();
-            if (key === 'g') {
+            if (key === '+' || key === '=') {
+                self.changeZoom(1);
+            } else if (key === '-' || key === '_') {
+                self.changeZoom(-1);
+            } else if (key === 'g') {
                 self.throwGrenade();
             } else if (key === 'f') {
                 self.placeMine();
@@ -591,7 +651,7 @@ class Game {
             if (e.target.tagName !== 'CANVAS' || !self.inPlay) {
                 return;
             }
-            const x = e.clientX + self.camX, y = e.clientY + self.camY;
+            const x = self.toWorldX(e.clientX), y = self.toWorldY(e.clientY);
             if (self.tryTakeBottle(x, y) || self.tryTakeGun(x, y)) {
                 return;
             }
@@ -604,6 +664,15 @@ class Game {
         };
 
         const onMouseUp = () => self.user.isShootEnabled = false;
+
+        // Mouse wheel over the board zooms the camera.
+        const onWheel = e => {
+            if (e.target.tagName !== 'CANVAS' || !self.inPlay || !e.deltaY) {
+                return;
+            }
+            e.preventDefault();
+            self.changeZoom(e.deltaY < 0 ? 1 : -1);
+        };
         const disableOppositeMove = e => self.inPlay && self.user.disableMove(e.key)
 
         window.addEventListener("keypress", onKeyPressed);
@@ -611,6 +680,7 @@ class Game {
         window.addEventListener("mousemove", onMouseOver);
         window.addEventListener("mousedown", onMouseDown);
         window.addEventListener("mouseup", onMouseUp);
+        window.addEventListener("wheel", onWheel, {passive: false});
 
         const intervalId = setInterval(() => {
             this.enemies
@@ -626,6 +696,7 @@ class Game {
             window.removeEventListener("mousemove", onMouseOver);
             window.removeEventListener("mousedown", onMouseDown);
             window.removeEventListener("mouseup", onMouseUp);
+            window.removeEventListener("wheel", onWheel);
             clearInterval(intervalId)
         }
     }
