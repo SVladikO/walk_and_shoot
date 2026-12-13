@@ -18,6 +18,7 @@ const defaultState = {
     isBigBulletsImageEnabled: false,
     isVisibleAllEnemy: false,
     isSeeBehindBlocks: true,   // false: everything behind walls is hidden in shadow
+    isStepsOnlyInSight: true,  // enemy footprints are seen only with no wall between you and them
     isAutoShoot: false,
     levels,
     playMode: PLAY_MODE.CLASSIC,
@@ -101,6 +102,11 @@ const appSlice = createSlice({
             state.isGamePaused = true;
             game.inPlay = false;
         },
+        /** Play/pause button: stop or go on with the game loop. */
+        setIsGamePaused: (state, {payload}) => {
+            state.isGamePaused = payload;
+            game.inPlay = !payload;
+        },
         closeSettings: state => {
             state.isShowSettings = false;
             state.isGamePaused = false;
@@ -136,6 +142,10 @@ const appSlice = createSlice({
             state.isSeeBehindBlocks = payload;
             game.isSeeBehindBlocks = payload;
         },
+        setIsStepsOnlyInSight: (state, {payload}) => {
+            state.isStepsOnlyInSight = payload;
+            game.isStepsOnlyInSight = payload;
+        },
         setIsAutoShoot: (state, {payload}) => {
             state.isAutoShoot = payload;
             game.isAutoShoot = payload;
@@ -155,6 +165,7 @@ export const {
     resetMissionProgress,
     openSettings,
     closeSettings,
+    setIsGamePaused,
     setIsUserDead,
     setLevelForEditIndex,
     updateLevels,
@@ -166,6 +177,7 @@ export const {
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
     setIsSeeBehindBlocks,
+    setIsStepsOnlyInSight,
     setIsAutoShoot,
 } = appSlice.actions;
 

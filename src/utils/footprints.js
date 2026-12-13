@@ -1,10 +1,7 @@
 /**
- * Steps on the ground. Every unit leaves prints while walking;
- * a print stays for FOOTPRINT_LIFETIME ms and fades out.
- * Prints are shown even for enemies hidden behind walls, so you can track them.
+ * Steps on the ground. Every unit leaves prints while walking and they never disappear:
+ * each new print is handed to onPrint (the game paints it on the static map layer once).
  */
-export const FOOTPRINT_LIFETIME = 5000;
-const FADE_TIME = 2000; // the last 2s of the lifetime the print fades away
 
 export const FOOTPRINT = {
     BOOT: 'BOOT',
@@ -23,12 +20,11 @@ const STRIDE = {
 
 export class Footprints {
     constructor() {
-        this.prints = [];
         this.color = '#5a2e12';   // brown on sand; game sets blue-grey on snow
+        this.onPrint = null;      // print => {...}: the game paints it on the map
     }
 
     clear() {
-        this.prints = [];
     }
 
     /**
@@ -50,29 +46,20 @@ export class Footprints {
         }
         const angle = Math.atan2(dy, dx);
         unit.printSide *= -1;
-        this.prints.push({
+        this.onPrint?.({
             x: unit.x - Math.sin(angle) * stride.side * unit.printSide,
             y: unit.y + Math.cos(angle) * stride.side * unit.printSide,
             angle,
             type,
             side: unit.printSide,
-            createdAt: now,
-        });
+        }, unit);
         unit.lastPrintX = unit.x;
         unit.lastPrintY = unit.y;
     }
-
-    draw(ctx, now) {
-        this.prints = this.prints.filter(print => now - print.createdAt < FOOTPRINT_LIFETIME);
-        this.prints.forEach(print => {
-            const timeLeft = FOOTPRINT_LIFETIME - (now - print.createdAt);
-            const alpha = Math.min(1, timeLeft / FADE_TIME);
-            drawPrint(ctx, print, alpha, this.color);
-        });
-    }
 }
 
-function drawPrint(ctx, {x, y, angle, type, side}, alpha, color) {
+/** Draw one print. */
+export function drawPrint(ctx, {x, y, angle, type, side}, color, alpha = 1) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);

@@ -259,6 +259,68 @@ export const CanvasBoard = styled.canvas`
 `;
 
 /** Map zoom buttons, bottom right over the board. */
+/** Bottom left: MENU and play/pause buttons. */
+export const GamePanel = styled.div`
+    ${panel};
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    color: ${colors.cream};
+
+    button {
+        ${displayFont};
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 34px;
+        height: 30px;
+        padding: 0 8px;
+        font-size: 14px;
+        line-height: 1;
+        color: inherit;
+        background: transparent;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+
+        &:hover:not(:disabled) {
+            color: ${colors.sand};
+            background: rgba(0, 0, 0, 0.15);
+        }
+
+        &:disabled {
+            opacity: 0.35;
+            cursor: default;
+        }
+
+        svg {
+            width: 16px;
+            height: 16px;
+        }
+    }
+`;
+
+export const PausedLabel = styled.div`
+    ${displayFont};
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 1;
+    transform: translate(-50%, -50%);
+    padding: 8px 22px;
+    font-size: 34px;
+    letter-spacing: 2px;
+    color: ${colors.cream};
+    background: rgba(26, 20, 18, 0.6);
+    border-radius: 6px;
+    pointer-events: none;
+`;
+
 export const ZoomPanel = styled.div`
     ${panel};
     position: absolute;

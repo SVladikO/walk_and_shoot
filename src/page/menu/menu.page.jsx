@@ -154,7 +154,10 @@ export default function MenuPage() {
                 <SubWrapper>
                     {levels.map((level, index) => (
                         <LevelWrapper key={index}>
-                            <Canvas ref={el => (canvasRefs.current[index] = el)}/>
+                            <Canvas ref={el => (canvasRefs.current[index] = el)}
+                                    title="Double click to play"
+                                    style={{cursor: 'pointer'}}
+                                    onDoubleClick={() => play(index)}/>
                             <LevelTitle>LEVEL {index + 1}</LevelTitle>
                             <LevelButtons>
                                 <PlayButton onClick={() => play(index)}>PLAY</PlayButton>

@@ -125,7 +125,8 @@ function MissionRoadmap() {
                             $current={index === nextLevel}
                             $selected={index === selected}
                             onClick={() => setSelected(index)}
-                            title={unlocked ? LEVELS[index].name : 'Locked: finish the previous level'}
+                            onDoubleClick={() => unlocked && play(index)}
+                            title={unlocked ? `${LEVELS[index].name} (double click to play)` : 'Locked: finish the previous level'}
                         >
                             {unlocked ? index + 1 : '🔒'}
                             {best && <NodeStars>{stars(best.stars)}</NodeStars>}
@@ -194,7 +195,8 @@ function MissionRoadmap() {
                     const best = progress?.best;
                     const status = isCompleted(index) ? 'Complete' : isUnlocked(index) ? 'Open' : 'Locked';
                     return (
-                        <tr key={index} data-selected={index === selected} onClick={() => setSelected(index)}>
+                        <tr key={index} data-selected={index === selected} onClick={() => setSelected(index)}
+                            onDoubleClick={() => isUnlocked(index) && play(index)}>
                             <td>{index + 1}</td>
                             <td>{level.name}</td>
                             <StatusCell $status={status}>{status}</StatusCell>

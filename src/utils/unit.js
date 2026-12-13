@@ -198,7 +198,9 @@ export class Unit {
 
         if (this.unitType === UNIT_TYPE.USER) {
             game.stats.shots += bullets.length;
-            game.makeNoise(this.x, this.y, this.weapon.soundDistance);   // enemies nearby hear the shot
+            game.makeNoise(this.x, this.y, this.weapon.soundDistance, this);   // enemies nearby hear the shot
+        } else {
+            game.critters?.onNoise(this.x, this.y, this.weapon.soundDistance, this);   // animals hear enemy shots
         }
     }
 

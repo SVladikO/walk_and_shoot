@@ -823,12 +823,14 @@ export function drawTracer(ctx, x, y, angle, weapon, scale = 1) {
 // ---------------------------------------------------------------- unit overlay (bars)
 
 export function drawUnitBars(ctx, unit, {showAmmoText, showAmmoBar = true, offsetY = 0}) {
-    const width = 56, barH = 6, gap = 2, pad = 2;
+    const width = 84, barH = 9, gap = 2, pad = 2;
+    const barsHeight = showAmmoBar ? barH * 2 + gap : barH;
     const x = Math.round(unit.x - width / 2);
-    const y = Math.round(unit.y - 34 * UNIT.scale - 14 - offsetY);
+    // bottom edge stays where it was with the old small bars, the bars grow up
+    const y = Math.round(unit.y - 34 * UNIT.scale - 14 - offsetY - (barsHeight - (showAmmoBar ? 14 : 6)));
     const health = Math.min(1, Math.max(0, unit.health / unit.maxHealth));
     const ammo = Math.min(1, Math.max(0, unit.bulletAmount / unit.weapon.reloadBulletAmount));
-    const barsHeight = showAmmoBar ? barH * 2 + gap : barH;
+    const healthLeft = Math.max(0, Math.ceil(unit.health));
 
     ctx.save();
     roundRect(ctx, x - pad, y - pad, width + pad * 2, barsHeight + pad * 2, 3);
@@ -849,17 +851,32 @@ export function drawUnitBars(ctx, unit, {showAmmoText, showAmmoBar = true, offse
         ctx.fillRect(x, y + barH + gap, width * ammo, barH);
     }
 
-    if (showAmmoText) {
-        const text = unit.bulletAmount > 0
-            ? `${unit.bulletAmount}/${unit.weapon.reloadBulletAmount}`
-            : 'SPACE - RELOAD';
+    // numbers inside the bars: left / total
+    ctx.font = `bold 9px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(26, 20, 18, 0.9)';
+    ctx.fillStyle = '#fff6e6';
+    const label = (text, barY) => {
+        ctx.strokeText(text, unit.x, barY + barH / 2 + 0.5);
+        ctx.fillText(text, unit.x, barY + barH / 2 + 0.5);
+    };
+    label(`${healthLeft}/${Math.round(unit.maxHealth)}`, y);
+    if (showAmmoBar) {
+        label(`${unit.bulletAmount}/${unit.weapon.reloadBulletAmount}`, y + barH + gap);
+    }
+
+    // the player: a reload hint above the bars when the gun is empty (the numbers are in the bar now)
+    if (showAmmoText && unit.bulletAmount <= 0) {
+        const text = 'SPACE - RELOAD';
         ctx.font = `20px ${FONT_FAMILY}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(246, 233, 207, 0.8)';
         ctx.strokeText(text, unit.x, y - pad - 1);
-        ctx.fillStyle = unit.bulletAmount > 0 ? '#2a1a12' : '#c1261d';
+        ctx.fillStyle = '#c1261d';
         ctx.fillText(text, unit.x, y - pad - 1);
     }
     ctx.restore();
@@ -1049,12 +1066,113 @@ export function drawFrozen(ctx, x, y, size, part, leftMs) {
     ctx.restore();
 }
 
+/**
+ * Where the player was hit from: a red arc around the player toward the attacker.
+ * Hits from outside the view cone (from the back) get a bigger, pulsing mark with an arrow,
+ * because the player can not see that attacker.
+ */
+export function drawHitMarks(ctx, x, y, viewAngle, fov, marks, duration, now) {
+    marks.forEach(({angle, at}) => {
+        const age = (now - at) / duration;
+        const fade = 1 - age;
+        let diff = angle - viewAngle;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        const fromBack = Math.abs(diff) > fov / 2;
+
+        ctx.save();
+        if (fromBack) {
+            const pulse = 0.75 + 0.25 * Math.sin(now / 70);
+            const inner = 40;
+            const outer = 120;
+            const half = 0.45;
+            // glowing wedge toward the attacker
+            const gradient = ctx.createRadialGradient(x, y, inner, x, y, outer);
+            gradient.addColorStop(0, `rgba(255, 40, 30, ${0.55 * fade * pulse})`);
+            gradient.addColorStop(1, 'rgba(255, 40, 30, 0)');
+            ctx.beginPath();
+            ctx.arc(x, y, outer, angle - half, angle + half);
+            ctx.arc(x, y, inner, angle + half, angle - half, true);
+            ctx.closePath();
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            // thick arc
+            ctx.globalAlpha = fade;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = 7;
+            ctx.strokeStyle = '#ff2a1f';
+            ctx.beginPath();
+            ctx.arc(x, y, inner + 4, angle - half, angle + half);
+            ctx.stroke();
+            // arrow pointing at the attacker
+            const tipR = inner + 30 + 4 * Math.sin(now / 70);
+            const tx = x + Math.cos(angle) * tipR;
+            const ty = y + Math.sin(angle) * tipR;
+            const back = 14;
+            const side = 10;
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(tx - Math.cos(angle) * back - Math.sin(angle) * side, ty - Math.sin(angle) * back + Math.cos(angle) * side);
+            ctx.lineTo(tx - Math.cos(angle) * back + Math.sin(angle) * side, ty - Math.sin(angle) * back - Math.cos(angle) * side);
+            ctx.closePath();
+            ctx.fillStyle = '#ff2a1f';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#2a0b08';
+            ctx.stroke();
+        } else {
+            const half = 0.3;
+            ctx.globalAlpha = fade * 0.85;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#ff3b2f';
+            ctx.beginPath();
+            ctx.arc(x, y, 40, angle - half, angle + half);
+            ctx.stroke();
+        }
+        ctx.restore();
+    });
+}
+
+let printsBuffer = null;
+
+/**
+ * Draw a world-sized layer (1 px = 1 world unit) on ctx. With shadowBlocks, the parts behind
+ * those walls, seen from (x, y), are cut out first: what is behind a wall is not shown.
+ */
+export function drawLayerInSight(ctx, layer, {x, y, far, shadowBlocks = null}) {
+    if (!shadowBlocks) {
+        ctx.drawImage(layer, 0, 0);
+        return;
+    }
+    const {width, height} = ctx.canvas;
+    if (!printsBuffer) printsBuffer = document.createElement('canvas');
+    if (printsBuffer.width !== width || printsBuffer.height !== height) {
+        printsBuffer.width = width;
+        printsBuffer.height = height;
+    }
+    const b = printsBuffer.getContext('2d');
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.globalCompositeOperation = 'source-over';
+    b.clearRect(0, 0, width, height);
+    b.setTransform(ctx.getTransform());
+    b.drawImage(layer, 0, 0);
+    b.globalCompositeOperation = 'destination-out';
+    b.beginPath();
+    traceBlockShadows(b, x, y, shadowBlocks, far);
+    b.fill('nonzero');
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(printsBuffer, 0, 0);
+    ctx.restore();
+}
+
 const HIDDEN_COLOR = 'rgb(14, 9, 6)';
 const HIDDEN_ALPHA = 0.425;
 let hiddenMask = null;
 
 /** Add to the path the shadow quads every wall casts away from (x, y), all with the same winding. */
-function traceBlockShadows(ctx, x, y, blocks, far) {
+export function traceBlockShadows(ctx, x, y, blocks, far) {
     const project = (px, py) => {
         const dx = px - x;
         const dy = py - y;

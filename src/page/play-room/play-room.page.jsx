@@ -5,6 +5,7 @@ import {useDispatch, useSelector} from 'react-redux'
 import {
     closeSettings,
     openSettings,
+    setIsGamePaused,
     setIsUserDead,
     increaseGameSpeed,
     decreaseGameSpeed,
@@ -13,6 +14,7 @@ import {
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
     setIsSeeBehindBlocks,
+    setIsStepsOnlyInSight,
     setShootVolume,
     selectMissionLevel,
     recordMissionAttempt,
@@ -31,6 +33,8 @@ import {
     HealthRow,
     BoostTimer,
     ExplosiveCounter,
+    GamePanel,
+    PausedLabel,
     HudBottleButton,
     LevelBanner,
     ResultStars,
@@ -93,6 +97,7 @@ const PlayRoomPage = () => {
         isBigBulletsImageEnabled,
         isVisibleAllEnemy,
         isSeeBehindBlocks,
+        isStepsOnlyInSight,
         isAutoShoot,
     } = useSelector(state => state.app);
 
@@ -122,6 +127,7 @@ const PlayRoomPage = () => {
     };
 
     useEffect(() => {
+        dispatch(closeSettings());   // a new game never starts paused
         game.init({
             onSetIsUserDead,
             onLevelComplete,
@@ -133,6 +139,7 @@ const PlayRoomPage = () => {
             isBigBulletsImageEnabled,
             isVisibleAllEnemy,
             isSeeBehindBlocks,
+            isStepsOnlyInSight,
             isAutoShoot,
         });
         play(level);
@@ -148,6 +155,7 @@ const PlayRoomPage = () => {
                 <CanvasBoard id="static_canvas_game_board"/>
                 <CanvasBoard id="canvas_game_board"/>
                 <ZoomControls/>
+                <GameControls disabled={isUserDead || !!result}/>
                 {level.isMission && (
                     <LevelBanner key={runId}>
                         <small>{level.missionTitle} · Level {level.levelIndex + 1}</small>
@@ -333,6 +341,47 @@ const Header = ({level}) => {
     )
 }
 
+const PauseIcon = () => (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="3" y="2" width="3.5" height="12" rx="1" fill="currentColor"/>
+        <rect x="9.5" y="2" width="3.5" height="12" rx="1" fill="currentColor"/>
+    </svg>
+);
+
+const PlayIcon = () => (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M4 2 L14 8 L4 14 Z" fill="currentColor"/>
+    </svg>
+);
+
+/** Bottom left: back to the menu and play/pause. */
+const GameControls = ({disabled}) => {
+    const navigate = useNavigate();
+    const dispatch = useDispatch();
+    const {isGamePaused, isShowSettings} = useSelector(state => state.app);
+    // keep focus on the board: SPACE (reload) must not press these buttons
+    const keepFocus = e => e.preventDefault();
+
+    return (
+        <>
+            {isGamePaused && !isShowSettings && !disabled && <PausedLabel>PAUSED</PausedLabel>}
+            <GamePanel>
+                <button type="button" title="Back to the menu" onMouseDown={keepFocus}
+                        onClick={() => {
+                            dispatch(closeSettings());
+                            navigate(URL.MENU);
+                        }}>MENU</button>
+                <button type="button" title={isGamePaused ? 'Play' : 'Pause'} onMouseDown={keepFocus}
+                        disabled={disabled}
+                        aria-label={isGamePaused ? 'Play' : 'Pause'}
+                        onClick={() => dispatch(setIsGamePaused(!isGamePaused))}>
+                    {isGamePaused ? <PlayIcon/> : <PauseIcon/>}
+                </button>
+            </GamePanel>
+        </>
+    );
+};
+
 /** Map zoom: only these buttons (no mouse wheel, no keys). */
 const ZoomControls = () => {
     const [zoom, setZoom] = useState(game.zoom);
@@ -362,6 +411,7 @@ const Settings = () => {
         isBigBulletsImageEnabled,
         isVisibleAllEnemy,
         isSeeBehindBlocks,
+        isStepsOnlyInSight,
     } = useSelector(state => state.app);
     const dispatch = useDispatch();
 
@@ -374,6 +424,7 @@ const Settings = () => {
     const onSwitchBigBulletImage = () => dispatch(setIsBigBulletsImageEnabled(!isBigBulletsImageEnabled))
     const onChangeAllEnemyVisible = () => dispatch(setIsVisibleAllEnemy(!isVisibleAllEnemy))
     const onChangeSeeBehindBlocks = () => dispatch(setIsSeeBehindBlocks(!isSeeBehindBlocks))
+    const onChangeStepsOnlyInSight = () => dispatch(setIsStepsOnlyInSight(!isStepsOnlyInSight))
 
     return (
         <Overlay>
@@ -399,6 +450,8 @@ const Settings = () => {
                 <SettingsItem is={isBigBulletsImageEnabled} label="Big bullets" onClick={onSwitchBigBulletImage}/>
                 <SettingsItem is={isVisibleAllEnemy} label="All enemies visible" onClick={onChangeAllEnemyVisible}/>
                 <SettingsItem is={isSeeBehindBlocks} label="See behind blocks" onClick={onChangeSeeBehindBlocks}/>
+                <SettingsItem is={isStepsOnlyInSight} label="Enemy steps only with no blocks between"
+                              onClick={onChangeStepsOnlyInSight}/>
                 <MoreLessWrapper>
                     Game speed
                     <div>

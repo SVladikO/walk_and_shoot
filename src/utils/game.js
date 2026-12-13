@@ -1,12 +1,14 @@
 import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
-import {drawArena, drawBlockDamage, drawBurning, drawDroppedGun, drawFrozen, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
+import {drawArena, drawBlockDamage, drawLayerInSight, drawHitMarks, drawBurning, drawDroppedGun, drawFrozen, drawExplosion, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, weapon_gun4, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
 import {createMissionEnemies, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
-import {Footprints} from "./footprints";
+import {drawPrint, Footprints} from "./footprints";
+import {Critters, drawCritter, drawDeadCritter} from "./critters";
+import {playAnimalSound} from "./animal-sounds";
 import {
     BOTTLE,
     createBottles,
@@ -35,6 +37,7 @@ import {
 
 const distanceFromBorder = 70;
 const PLASMA_FREEZE_TIME = weapon_gun4.freezeTime;
+const HIT_MARK_TIME = 1500;  // ms a hit direction mark stays around the player
 const BLOCK_HEALTH = 120;  // wall health: every bullet takes its damage, at 0 the wall falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
@@ -66,16 +69,19 @@ class Game {
              isBigBulletsImageEnabled,
              isVisibleAllEnemy,
              isSeeBehindBlocks = true,
+             isStepsOnlyInSight = true,
              isAutoShoot,
          }) {
         this.onSetIsUserDead = onSetIsUserDead;
         this.onLevelComplete = onLevelComplete;
         this.onUserDied = onUserDied;
         this.footprints = new Footprints();
+        this.critters = new Critters();   // cats, dogs and rats living on the map
         this.isUserControlBulletDirection = isUserControlBulletDirection;
         this.isBigBulletsImageEnabled = isBigBulletsImageEnabled;
         this.isVisibleAllEnemy = isVisibleAllEnemy;
         this.isSeeBehindBlocks = isSeeBehindBlocks;
+        this.isStepsOnlyInSight = isStepsOnlyInSight;
         this.isAutoShoot = !!isAutoShoot;
 
         ////// BORD RELATED \\\\\\\
@@ -178,7 +184,21 @@ class Game {
         this.rectangles = this.grid.getBlockRects();
         this.rectanglesForActiveBoard = this.rectangles;
         this.blockHits = new Map();     // wall cell index -> damage taken
-        this.staticDecals = [];         // bodies and scorch marks, drawn again when the map is redrawn
+        this.staticDecals = [];         // bodies, scorch marks and footprints, drawn again when the map is redrawn
+        // Footprints stay forever. The player's are painted on the map layer once;
+        // enemy ones go to their own layer, shown only where the player has a clear line of sight.
+        this.enemyPrints = document.createElement('canvas');
+        this.enemyPrints.width = this.worldWidth;
+        this.enemyPrints.height = this.worldHeight;
+        this.footprints.onPrint = (print, unit) => {
+            const color = this.footprints.color;
+            if (unit === this.user) {
+                drawPrint(this.static_ctx, print, color);
+                this.staticDecals.push(ctx => drawPrint(ctx, print, color));
+            } else {
+                drawPrint(this.enemyPrints.getContext('2d'), print, color);
+            }
+        };
 
         this.bottles = createBottles(level, this.grid);
         this.damageBoostUntil = 0;      // in play time (this.elapsed)
@@ -189,12 +209,15 @@ class Game {
         this.gunPickup = null;
         this.isHealing = false;
         this.explosions = [];
+        this.hitMarks = [];             // directions the player was hit from: {angle, at}
         this.soundWaves = [];
         // Explosives: level may set its own supply.
         this.grenadeCount = level.startGrenades ?? START_GRENADES;
         this.mineCount = level.startMines ?? START_MINES;
         this.grenades = [];
         this.mines = [];
+        // Cats, dogs and rats: more of them on harder levels.
+        this.critters.reset(level.isMission ? level.levelIndex : 1);
         this.enemies = level.isMission
             ? createMissionEnemies(level.enemies)
             : this.screenMainCanvas.getEnemies(level.enemies);
@@ -321,16 +344,20 @@ class Game {
      * Shade all the player can not see with one color: outside the view cone and,
      * when "See behind blocks" is off, behind walls. A wall seen even in part is shown whole.
      */
+    /** Walls on the screen or close to it. */
+    blocksNearScreen(margin = 120) {
+        return this.rectanglesForActiveBoard.filter(([x, y, w, h]) =>
+            x + w > this.camX - margin && x < this.camX + this.viewWidth + margin
+            && y + h > this.camY - margin && y < this.camY + this.viewHeight + margin);
+    }
+
     renderHiddenArea(visibleEnemies) {
         const user = this.user;
         const far = Math.hypot(this.worldWidth || this.boardWidth, this.worldHeight || this.boardHeigh);
         let shadowBlocks = null;
         let seenBlocks = [];
         if (!this.isSeeBehindBlocks) {
-            const margin = 120;
-            shadowBlocks = this.rectanglesForActiveBoard.filter(([x, y, w, h]) =>
-                x + w > this.camX - margin && x < this.camX + this.viewWidth + margin
-                && y + h > this.camY - margin && y < this.camY + this.viewHeight + margin);
+            shadowBlocks = this.blocksNearScreen();
             const isPointInView = (px, py) => {
                 let diff = Math.atan2(py - user.y, px - user.x) - user.angle;
                 diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -348,7 +375,11 @@ class Game {
             seenBlocks,
             holes: [
                 {x: user.x, y: user.y, radius: 34},
-                ...visibleEnemies.map(enemy => ({x: enemy.x, y: enemy.y, radius: (enemy.config?.hitRadius || 20) + 14})),
+                ...visibleEnemies.map(unit => ({
+                    x: unit.x,
+                    y: unit.y,
+                    radius: unit.isCritter ? unit.radius + 12 : (unit.config?.hitRadius || 20) + 14,
+                })),
             ],
         });
     }
@@ -520,9 +551,25 @@ class Game {
     }
 
     /** All damage to the player goes here: it also breaks a running health bottle. */
-    hurtUser(amount) {
+    /** The player takes damage. from: {x, y} of the attacker, to mark the direction of the hit. */
+    hurtUser(amount, from = null) {
         this.user.health -= amount;
         this.isHealing = false;
+        if (!from) return;
+        const dx = from.x - this.user.x;
+        const dy = from.y - this.user.y;
+        if (Math.hypot(dx, dy) < 5) return;   // hit right on the player: no direction
+        const angle = Math.atan2(dy, dx);
+        const now = performance.now();
+        // a new hit from about the same direction refreshes that mark
+        const same = this.hitMarks.find(mark =>
+            Math.abs(Math.atan2(Math.sin(mark.angle - angle), Math.cos(mark.angle - angle))) < 0.3);
+        if (same) {
+            same.angle = angle;
+            same.at = now;
+        } else {
+            this.hitMarks.push({angle, at: now});
+        }
     }
 
     /** ms left of the damage boost (0 when off). */
@@ -538,7 +585,16 @@ class Game {
      * Rocket explosion: hurts every enemy in the radius (half damage at the edge),
      * leaves a scorch mark and is heard by enemies around.
      */
-    explode(x, y, {radius, damage, soundDistance = 800, selfDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
+    explode(x, y, {radius, damage, damageSteps = null, soundDistance = 800, selfDamage = 0}, multiplier = 1,
+            ownerType = UNIT_TYPE.USER) {
+        // Damage at a distance: fixed steps when given, else full in the middle and half at the edge.
+        const damageAt = distance => {
+            if (damageSteps) {
+                const step = damageSteps.find(([stepRadius]) => distance <= stepRadius);
+                return step ? step[1] : 0;
+            }
+            return damage * (1 - 0.5 * distance / radius);
+        };
         this.explosions.push({x, y, radius, startedAt: performance.now()});
         drawScorch(this.static_ctx, x, y, radius);
         this.staticDecals.push(ctx => drawScorch(ctx, x, y, radius));
@@ -546,31 +602,35 @@ class Game {
         if (ownerType === UNIT_TYPE.USER && selfDamage > 0 && !this.user.isDead()) {
             const distance = Math.hypot(this.user.x - x, this.user.y - y);
             if (distance <= radius) {
-                this.hurtUser(damage * selfDamage * (1 - 0.5 * distance / radius));
+                this.hurtUser(damageAt(distance) * selfDamage);
             }
         }
+        this.critters.explode(x, y, radius, distance => damageAt(distance) * multiplier,
+            ownerType === UNIT_TYPE.USER ? this.user : null);
         // Enemy rockets hurt the player, player rockets hurt enemies.
         if (ownerType === UNIT_TYPE.UNIT) {
+            this.critters.onNoise(x, y, soundDistance);
             const distance = Math.hypot(this.user.x - x, this.user.y - y);
             if (distance <= radius) {
-                this.hurtUser(damage * (1 - 0.5 * distance / radius));
+                this.hurtUser(damageAt(distance), {x, y});
             }
             return;
         }
         this.enemies.forEach(enemy => {
             const distance = Math.hypot(enemy.x - x, enemy.y - y);
             if (enemy.isDead() || distance > radius) return;
-            enemy.health -= damage * multiplier * (1 - 0.5 * distance / radius);
+            enemy.health -= damageAt(distance) * multiplier;
             enemy.onHit?.();
         });
         this.makeNoise(x, y, soundDistance);
     }
 
-    /** The player fired: enemies within the sound distance turn to the sound. */
-    makeNoise(x, y, soundDistance) {
+    /** The player fired (or exploded something): enemies within the sound distance turn to the sound. */
+    makeNoise(x, y, soundDistance, shooter = null) {
         const now = performance.now();
         this.soundWaves.push({x, y, radius: soundDistance, startedAt: now});
         this.enemies.forEach(enemy => enemy.ai && enemy.onNoise(x, y, soundDistance, now));
+        this.critters.onNoise(x, y, soundDistance, shooter);
     }
 
     drawAll() {
@@ -612,18 +672,38 @@ class Game {
             enemy.render(this.user.x, this.user.y, this.static_ctx);
             this.staticDecals.push(ctx => enemy.render(this.user.x, this.user.y, ctx));
             this.bodies.push({x: enemy.x, y: enemy.y});
+            if (enemy.isAnimal) playAnimalSound('die', enemy.sprite, enemy.x, enemy.y);
             if (this.level.isMission) this.dropGun(enemy);
+            if (enemy.killedByCritter) return;   // bitten to death: not the player's kill
             this.stats.kills += 1;
             if (enemy.isAnimal) this.stats.animals += 1;
         });
         // Delete dead enemies from array
         this.enemies = this.enemies.filter(enemy => !enemy.isDead());
 
+        // Cats, dogs, rats
+        this.critters.update(now);
+        this.critters.takeDead().forEach(critter => {
+            drawDeadCritter(this.static_ctx, critter);
+            this.staticDecals.push(ctx => drawDeadCritter(ctx, critter));
+            playAnimalSound('die', critter.kind, critter.x, critter.y);
+            if (critter.killer === this.user) {
+                this.stats.kills += 1;
+                this.stats.animals += 1;
+            }
+        });
+        this.critters.list.forEach(critter => this.trackSteps(critter, now));
+
         this.enemies.forEach(enemy => this.trackSteps(enemy, now));
         this.trackSteps(this.user, now);
         this.enemies.forEach(enemy => this.footprints.track(enemy, now));
         this.footprints.track(this.user, now);
-        this.footprints.draw(this.ctx, now);
+        drawLayerInSight(this.ctx, this.enemyPrints, {
+            x: this.user.x,
+            y: this.user.y,
+            far: Math.hypot(this.worldWidth, this.worldHeight),
+            shadowBlocks: this.isStepsOnlyInSight && !this.user.isDead() ? this.blocksNearScreen() : null,
+        });
         this.blockHits.forEach((hits, index) => {
             const rect = this.grid.rectOf(index);
             if (this.isOnScreen(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)) {
@@ -639,7 +719,12 @@ class Game {
             .filter(enemy => this.isOnScreen(enemy.x, enemy.y))
             .filter(enemy => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(enemy, now));
 
+        const visibleCritters = this.critters.list
+            .filter(critter => this.isOnScreen(critter.x, critter.y))
+            .filter(critter => this.isVisibleAllEnemy || this.user.isDead() || this.isInUserView(critter, now));
+
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
+        visibleCritters.forEach(critter => drawCritter(this.ctx, critter, now));
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
         visibleEnemies.forEach(enemy => {
             const size = enemy.config?.hitRadius || 20;
@@ -666,8 +751,11 @@ class Game {
         this.grenades.forEach(grenade => drawGrenade(this.ctx, grenade, now));
 
         if (!this.user.isDead()) {
-            this.renderHiddenArea(visibleEnemies);
+            this.renderHiddenArea([...visibleEnemies, ...visibleCritters]);
             drawHearingArea(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, HEAR_STEPS_DISTANCE);
+            this.hitMarks = this.hitMarks.filter(mark => now - mark.at < HIT_MARK_TIME);
+            drawHitMarks(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, this.hitMarks,
+                HIT_MARK_TIME, now);
         }
         this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
@@ -715,15 +803,23 @@ class Game {
             this.canvas_board.style.cursor = item && isInReach(item, this.user) ? 'pointer' : '';
         }
 
+        // Movement goes by the physical key (e.code), so W/A/S/D work on any keyboard layout.
+        const MOVE_KEYS = {KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd'};
+
+        const onKeyDown = e => {
+            const direction = MOVE_KEYS[e.code];
+            if (direction && self.inPlay) {
+                self.user.enableMove(direction);   // user movement
+            }
+        };
+
         const onKeyPressed = e => {
-            self.user.enableMove(e.key)   // user movement
             if (e.key === ' ') {
                 self.user.reloadGun();        // reload weapon
             }
-            const key = e.key.toLowerCase();
-            if (key === 'g') {
+            if (e.code === 'KeyG') {
                 self.throwGrenade();
-            } else if (key === 'f') {
+            } else if (e.code === 'KeyF') {
                 self.placeMine();
             }
             const weapon = e.key === '0' ? WEAPONS[9] : WEAPONS[Number(e.key) - 1];
@@ -760,7 +856,17 @@ class Game {
                 e.preventDefault();
             }
         };
-        const disableOppositeMove = e => self.inPlay && self.user.disableMove(e.key)
+        // Always release, even while paused: a key let go during a pause must not stay held.
+        const disableOppositeMove = e => {
+            const direction = MOVE_KEYS[e.code];
+            if (direction) self.user?.disableMove(direction);
+        };
+        // Window lost focus: keyup will not come, stop walking.
+        const stopMoving = () => self.user && Object.keys(self.user.moveDirection)
+            .forEach(direction => self.user.disableMove(direction));
+
+        window.addEventListener("keydown", onKeyDown);
+        window.addEventListener("blur", stopMoving);
 
         window.addEventListener("keypress", onKeyPressed);
         window.addEventListener('keyup', disableOppositeMove);
@@ -779,6 +885,8 @@ class Game {
 
         this.removeListeners = () => {
             console.log('removeListeners')
+            window.removeEventListener("keydown", onKeyDown);
+            window.removeEventListener("blur", stopMoving);
             window.removeEventListener("keypress", onKeyPressed);
             window.removeEventListener('keyup', disableOppositeMove);
             window.removeEventListener("mousemove", onMouseOver);

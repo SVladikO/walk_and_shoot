@@ -13,14 +13,14 @@ export const getUser = (startX, startY, weapon = weapon_gun1, health = 80) =>
 export const getUnit = (startX, startY, health, weapon, skin, isRandomWalkEnable) =>
     new Unit(startX, startY, health, UNIT_TYPE.UNIT, weapon, skin, isRandomWalkEnable);
 
-export const getPistolUnit = (startX, startY, isRandomWalkEnable, health = 20) =>
+export const getPistolUnit = (startX, startY, isRandomWalkEnable, health = 40) =>
     getUnit(startX, startY, health, enemy_pistol, nextEnemySkin(), isRandomWalkEnable);
 
-export const getAkUnit = (startX, startY, isRandomWalkEnable, health = 20) =>
+export const getAkUnit = (startX, startY, isRandomWalkEnable, health = 40) =>
     getUnit(startX, startY, health, enemy_ak47, nextEnemySkin(), isRandomWalkEnable);
 
-export const getGunUnit = (startX, startY, isRandomWalkEnable, health = 20) =>
+export const getGunUnit = (startX, startY, isRandomWalkEnable, health = 40) =>
     getUnit(startX, startY, health, enemy_shotgun, nextEnemySkin(), isRandomWalkEnable);
 
-export const getPlasmaUnit = (startX, startY, isRandomWalkEnable, health = 20) =>
+export const getPlasmaUnit = (startX, startY, isRandomWalkEnable, health = 40) =>
     getUnit(startX, startY, health, enemy_plasma, nextEnemySkin(), isRandomWalkEnable);

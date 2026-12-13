@@ -382,6 +382,98 @@ export const getMission = missionId => MISSIONS.find(mission => mission.id === m
 
 const FACING = {E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2};
 
+const BAND_HEIGHT = 6;   // rows between two horizontal walls
+const DOOR_WIDTH = 2;    // cells of the opening in each wall
+
+/**
+ * Cut the map into horizontal bands with walls, so the player goes band by band and
+ * enemies of the next bands can not see him or attack from below while he is still above.
+ * Each wall has one doorway: at the reachable spot farthest from where the player came into
+ * the band, so the way zigzags through the whole level. Units, bottles and the player are never
+ * walled in: one in a wall row moves to a free cell next to it, and a pocket the wall would
+ * close off gets an extra opening to the band next to it.
+ * Returns a new map (array of strings).
+ */
+function addHorizontalCuts(map) {
+    const grid = map.map(row => [...row]);
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const inside = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols;
+    const isFree = (r, c) => inside(r, c) && grid[r][c] !== '#';
+    const userRow = grid.findIndex(row => row.includes('U'));
+    if (userRow < 0) return map;
+    const userCol = grid[userRow].indexOf('U');
+
+    const reachable = () => {
+        const seen = new Set([userRow * cols + userCol]);
+        const queue = [[userRow, userCol]];
+        while (queue.length) {
+            const [r, c] = queue.shift();
+            [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].forEach(([nr, nc]) => {
+                if (isFree(nr, nc) && !seen.has(nr * cols + nc)) {
+                    seen.add(nr * cols + nc);
+                    queue.push([nr, nc]);
+                }
+            });
+        }
+        return seen;
+    };
+
+    const wallRows = [];
+    for (let row = BAND_HEIGHT; row < rows - 3; row += BAND_HEIGHT) {
+        if (row !== userRow) wallRows.push(row);
+    }
+
+    let entryCol = userCol;
+    wallRows.forEach(row => {
+        // 1. the wall, units and bottles in it move out of the way
+        for (let col = 0; col < cols; col++) {
+            const char = grid[row][col];
+            if (char !== '.' && char !== '#') {
+                const spot = [[row - 1, col], [row + 1, col], [row - 1, col + 1], [row - 1, col - 1],
+                    [row + 1, col + 1], [row + 1, col - 1]]
+                    .find(([r, c]) => inside(r, c) && grid[r][c] === '.');
+                if (spot) grid[spot[0]][spot[1]] = char;
+            }
+            grid[row][col] = '#';
+        }
+        // 2. the doorway: reachable from above, as far as possible from where the band was entered
+        const seen = reachable();
+        let door = -1;
+        for (let col = 0; col <= cols - DOOR_WIDTH; col++) {
+            const open = Array.from({length: DOOR_WIDTH}, (_, i) => seen.has((row - 1) * cols + col + i));
+            if (!open.every(Boolean)) continue;
+            const center = col + (DOOR_WIDTH - 1) / 2;
+            const best = door + (DOOR_WIDTH - 1) / 2;
+            if (door < 0 || Math.abs(center - entryCol) > Math.abs(best - entryCol)) door = col;
+        }
+        if (door < 0) return;   // nothing reachable above: the pocket check below opens it
+        for (let i = 0; i < DOOR_WIDTH; i++) {
+            grid[row][door + i] = '.';
+            if (inside(row + 1, door + i) && grid[row + 1][door + i] === '#') grid[row + 1][door + i] = '.';
+        }
+        entryCol = door + (DOOR_WIDTH - 1) / 2;
+    });
+
+    // 3. A pocket closed off by a wall (other walls of the map around it): one opening to the band next to it.
+    for (let guard = 0; guard < 50; guard++) {
+        const seen = reachable();
+        let opened = false;
+        for (const row of wallRows) {
+            for (let col = 0; col < cols && !opened; col++) {
+                if (grid[row][col] !== '#' || !isFree(row - 1, col) || !isFree(row + 1, col)) continue;
+                if (seen.has((row - 1) * cols + col) !== seen.has((row + 1) * cols + col)) {
+                    grid[row][col] = '.';
+                    opened = true;
+                }
+            }
+            if (opened) break;
+        }
+        if (!opened) break;
+    }
+    return grid.map(row => row.join(''));
+}
+
 /**
  * Turn a level map into the shape game.start() understands.
  */
@@ -394,10 +486,12 @@ export function getMissionLevel(missionId, levelIndex) {
     const enemies = [];
     let userStartIndex = 0;
 
-    const cols = level.map[0].length;
-    const rows = level.map.length;
+    // Horizontal walls between bands of the map (a level may turn them off with cuts: false).
+    const map = level.cuts === false ? level.map : addHorizontalCuts(level.map);
+    const cols = map[0].length;
+    const rows = map.length;
 
-    level.map.forEach((row, rowIndex) => {
+    map.forEach((row, rowIndex) => {
         [...row].forEach((char, colIndex) => {
             const index = rowIndex * cols + colIndex;
             if (char === '#') {

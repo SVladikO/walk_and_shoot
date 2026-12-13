@@ -57,7 +57,7 @@ export default class Bullet {
 
         //For UNIT bullet check does it kick USER
         if (this.ownerType === UNIT_TYPE.UNIT && game.user.isBulletOn(this.lastX, this.lastY)) {
-            game.hurtUser(this.damage);
+            game.hurtUser(this.damage, {x: this.startX, y: this.startY});
             this.isDead = true;
             //changeUserHealth();
         }
@@ -86,6 +86,32 @@ export default class Bullet {
                 }
             })
         }
+
+        // Cats, dogs and rats are hit by anybody's bullets.
+        if (!this.isDead && game.critters
+            && game.critters.hitByBullet(this.lastX, this.lastY, this.damage, this.getShooter(),
+                {x: this.startX, y: this.startY})) {
+            this.isDead = true;
+            if (this.ownerType === UNIT_TYPE.USER && !this.hasHit) {
+                this.hasHit = true;
+                game.stats.hits += 1;
+            }
+        }
+    }
+
+    /** Who fired: the player, or the enemy closest to where the bullet started. */
+    getShooter() {
+        if (this.ownerType === UNIT_TYPE.USER) return game.user;
+        let shooter = null;
+        let best = Infinity;
+        game.enemies.forEach(enemy => {
+            const distance = Math.hypot(enemy.x - this.startX, enemy.y - this.startY);
+            if (!enemy.isDead() && distance < best) {
+                best = distance;
+                shooter = enemy;
+            }
+        });
+        return shooter;
     }
 
     render() {

@@ -29,11 +29,12 @@ import {
 import {ENEMY_KIND, UNIT_TYPE} from './types';
 import {FOOTPRINT} from './footprints';
 import {game} from './game';
-import {isLineClear, isOnBlock} from './utils';
+import {isLineClear, isOnBlock, isUnutVisiable} from './utils';
 import {WALL_SOUND_FACTOR} from './gun';
 import {style} from './settings';
 import {drawAlertMarker, drawDeadUnit, drawHearingArea, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
 import {drawAnimal, drawDeadAnimal} from './animal-sprites';
+import {playAnimalSound} from './animal-sounds';
 
 const deg = d => d * Math.PI / 180;
 
@@ -50,6 +51,8 @@ const BODY_REACHED = 30;         // px - close enough to the body
 const AIM_TOLERANCE = 0.12;      // rad - shoots only when the gun points at you
 const RUN_TOLERANCE = 1.0;       // rad - runs only when roughly facing the way
 const PATH_REFRESH = 250;        // ms between path recalculations
+const LOOK_AROUND_TIME = 3000;   // ms - a calm enemy turns to look around this often
+const LOOK_AROUND_ANGLE = 100;   // deg - how far it turns (left or right, at random)
 const BODY_RADIUS = style.user.dorRadius;
 export const VIEW_ANGLE = deg(130); // field of view in front of the face - the same for everyone
 export const HEAR_STEPS_DISTANCE = 20; // px - steps behind the back (out of the view cone) are heard this close
@@ -131,19 +134,19 @@ export const ENEMY_KINDS = {
         fireInterval: 1100, burst: 2, burstGap: 250, range: 450, turnTime: 0.8, viewDistance: 520,
     },
     [ENEMY_KIND.TIGER]: {
-        ...ANIMAL, label: 'Tiger', health: 10, footprint: FOOTPRINT.PAW,
+        ...ANIMAL, label: 'Tiger', health: 35, footprint: FOOTPRINT.PAW,
         fov: VIEW_ANGLE, viewDistance: 380, turnTime: 0.5, hitRadius: 24,
-        patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 3, attackRate: 700, reach: 46,
+        patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 15, attackRate: 700, reach: 46,
     },
     [ENEMY_KIND.BEAR]: {
-        ...ANIMAL, label: 'Bear', health: 24, footprint: FOOTPRINT.BEAR,
+        ...ANIMAL, label: 'Bear', health: 45, footprint: FOOTPRINT.BEAR,
         fov: VIEW_ANGLE, viewDistance: 300, turnTime: 1, hitRadius: 28,
-        patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 5, attackRate: 1000, reach: 50,
+        patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 20, attackRate: 1000, reach: 50,
     },
     [ENEMY_KIND.ELEPHANT]: {
-        ...ANIMAL, label: 'Elephant', health: 45, footprint: FOOTPRINT.ELEPHANT,
+        ...ANIMAL, label: 'Elephant', health: 50, footprint: FOOTPRINT.ELEPHANT,
         fov: VIEW_ANGLE, viewDistance: 260, turnTime: 1.6, hitRadius: 38,
-        patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 8, attackRate: 1400, reach: 66, aggro: 'hurt',
+        patrolSpeed: 0.35, chaseSpeed: 0.8, damage: 25, attackRate: 1400, reach: 66, aggro: 'hurt',
     },
 };
 
@@ -152,7 +155,7 @@ ENEMY_KINDS[ENEMY_KIND.SNOW_LEOPARD] = {
     ...ENEMY_KINDS[ENEMY_KIND.TIGER], label: 'Snow leopard', sprite: ENEMY_KIND.TIGER, palette: 'snow',
 };
 ENEMY_KINDS[ENEMY_KIND.POLAR_BEAR] = {
-    ...ENEMY_KINDS[ENEMY_KIND.BEAR], label: 'Polar bear', sprite: ENEMY_KIND.BEAR, palette: 'snow', health: 28,
+    ...ENEMY_KINDS[ENEMY_KIND.BEAR], label: 'Polar bear', sprite: ENEMY_KIND.BEAR, palette: 'snow', health: 55,
 };
 ENEMY_KINDS[ENEMY_KIND.MAMMOTH] = {
     ...ENEMY_KINDS[ENEMY_KIND.ELEPHANT], label: 'Mammoth', sprite: ENEMY_KIND.ELEPHANT, palette: 'snow', health: 55,
@@ -216,6 +219,8 @@ export class Enemy extends Unit {
         this.pauseUntil = 0;
         this.walkPhase = 0;
         this.scanPhase = Math.random() * Math.PI * 2;
+        // not all at once: the first look around comes at a random moment
+        this.nextLookAt = performance.now() + Math.random() * LOOK_AROUND_TIME;
     }
 
     isDead() {
@@ -279,8 +284,18 @@ export class Enemy extends Unit {
         });
     }
 
+    /** Big animals: roar / growl / trumpet, not more often than every `gap` ms. */
+    voice(event, gap = 1500) {
+        if (!this.isAnimal) return;
+        const now = performance.now();
+        if (now - (this.lastVoiceAt || 0) < gap) return;
+        this.lastVoiceAt = now;
+        playAnimalSound(event, this.sprite, this.x, this.y);
+    }
+
     becomeAlert(now) {
         if (this.state !== ENEMY_STATE.ALERT) {
+            this.voice('attack');   // an animal charges
             const reaction = this.isReady ? 0 : this.config.reaction;
             this.nextShotAt = Math.max(this.nextShotAt, now + reaction);
         }
@@ -292,11 +307,22 @@ export class Enemy extends Unit {
         if (!this.provoked || user.isDead()) {
             return false;
         }
-        const inCone = distance <= this.config.viewDistance
-            && Math.abs(angleDiff(this.angle, angleToUser)) <= this.config.fov / 2;
+        // Sight is fair: if the player can see this enemy (it is on the screen, no wall between)
+        // and the player is inside its view cone, the enemy sees the player too, however far.
+        // Only from behind its back the player stays unseen (until a shot or a hit gives him away).
+        const inRange = distance <= this.config.viewDistance || game.isOnScreen(this.x, this.y);
+        const inCone = inRange && Math.abs(angleDiff(this.angle, angleToUser)) <= this.config.fov / 2;
         const hearsSteps = distance <= HEAR_STEPS_DISTANCE && isStepping(user, performance.now());
         if (!inCone && !hearsSteps) return false;
-        return isLineClear(this.x, this.y, user.x, user.y);
+        return isUnutVisiable(this, game);   // the same wall check as the player's sight
+    }
+
+    /** How far the enemy sees now: its own range, or the whole screen while it is on the screen. */
+    sightDistance() {
+        if (!game.isOnScreen(this.x, this.y)) {
+            return this.config.viewDistance;
+        }
+        return Math.max(this.config.viewDistance, Math.hypot(game.viewWidth, game.viewHeight));
     }
 
     /**
@@ -376,11 +402,13 @@ export class Enemy extends Unit {
                 }
             }
         } else if (this.calmMove === 'patrol') {
+            this.lookAround(now);
             heading = this.patrol(now);
             if (heading === null) {
                 targetAngle = this.baseFacing + Math.sin(now / 900 + this.scanPhase) * 0.6;
             }
         } else {
+            this.lookAround(now);
             targetAngle = this.config.scan
                 ? this.baseFacing + Math.sin(now / 1300 + this.scanPhase) * deg(65)
                 : this.baseFacing;
@@ -393,6 +421,15 @@ export class Enemy extends Unit {
         this.turnTo(targetAngle, dt);
 
         if (this.attackFlash > 0) this.attackFlash -= 1;
+    }
+
+    /** Calm enemies (standing ones too) turn LOOK_AROUND_ANGLE to a random side every LOOK_AROUND_TIME. */
+    lookAround(now) {
+        if (now < this.nextLookAt) {
+            return;
+        }
+        this.nextLookAt = now + LOOK_AROUND_TIME;
+        this.baseFacing += (Math.random() < 0.5 ? -1 : 1) * deg(LOOK_AROUND_ANGLE);
     }
 
     turnTo(targetAngle, dt) {
@@ -529,7 +566,8 @@ export class Enemy extends Unit {
         if (Math.abs(angleDiff(this.angle, angleToUser)) > 0.9) {
             return;
         }
-        game.hurtUser(this.config.damage);
+        this.voice('attack', 2500);
+        game.hurtUser(this.config.damage, {x: this.x, y: this.y});
         this.attackFlash = 10;
         this.nextAttackAt = now + this.config.attackRate;
     }
@@ -554,7 +592,7 @@ export class Enemy extends Unit {
         if (this.isDead() || !this.provoked) {
             return;
         }
-        drawVisionCone(ctx, this.x, this.y, this.angle, this.config.fov, this.config.viewDistance,
+        drawVisionCone(ctx, this.x, this.y, this.angle, this.config.fov, this.sightDistance(),
             this.state === ENEMY_STATE.ALERT);
         drawHearingArea(ctx, this.x, this.y, this.angle, this.config.fov, HEAR_STEPS_DISTANCE);
     }
@@ -567,7 +605,7 @@ export class Enemy extends Unit {
         drawUnitBars(ctx, this, {showAmmoText: false, showAmmoBar: !this.isAnimal, offsetY});
         const mark = {[ENEMY_STATE.ALERT]: '!', [ENEMY_STATE.SUSPICIOUS]: '?'}[this.state];
         if (mark) {
-            drawAlertMarker(ctx, this.x, this.y - 64 - offsetY - (this.isAnimal ? 0 : 8), mark);
+            drawAlertMarker(ctx, this.x, this.y - 64 - offsetY - (this.isAnimal ? 3 : 14), mark);
         }
     }
 }
