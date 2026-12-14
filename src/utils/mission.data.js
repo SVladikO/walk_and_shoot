@@ -1,4 +1,4 @@
-import {ENEMY_KIND} from './types';
+import {ENEMY_KIND, HAZARD} from './types';
 import {WEAPONS} from './gun';
 import {SNOW_LEVELS} from './mission-snow.data';
 import {JUNGLE_LEVELS} from './mission-jungle.data';
@@ -568,10 +568,11 @@ function addRoomCuts(map) {
  * Spare spot for the exit door: the free ground cell farthest (by walking) from the player start.
  * The door normally rises where the last gangster fell; this is used only when none fell there.
  */
-function findExitIndex(map, startIndex) {
+function findExitIndex(map, startIndex, hazards = new Map()) {
     const cols = map[0].length;
     const rows = map.length;
-    const isFree = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols && map[r][c] !== '#';
+    const isFree = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols && map[r][c] !== '#'
+        && !hazards.has(r * cols + c);
     const seen = new Set([startIndex]);
     const queue = [startIndex];
     let best = -1;
@@ -622,6 +623,130 @@ function addExtraAnimals(mission, levelIndex, map, enemies, userStartIndex) {
     }
 }
 
+const TREE_SHARE = 0.55;        // part of the wall clusters inside the rooms that are bare trees instead
+const GRASS_CELLS_PER_PATCH = 26;   // one grass patch per that many map cells
+const FOG_CELLS_PER_PATCH = 110;  // one fog patch per that many map cells
+const FOG_START_GAP = 3;          // no fog this close (in cells) to the player start
+const HAZARD_CELLS_PER_PATCH = 150; // one hazard patch per that many map cells on level 1 ...
+const HAZARD_GROWTH = 2.5;          // ... and that many times more on the last level
+const HAZARD_START_GAP = 3;         // no hazard this close (in cells) to the player start
+
+const HAZARDS_OF_THEME = {
+    desert: [HAZARD.QUICKSAND, HAZARD.PIT],
+    snow: [HAZARD.THIN_ICE, HAZARD.PIT],
+    jungle: [HAZARD.SWAMP, HAZARD.QUICKSAND],
+};
+
+/**
+ * Trees, grass and fog of a level, seeded by mission and level so a level always looks the same.
+ *  - trees: some wall clusters of the level map become bare trees (never the room walls, nor the cells right
+ *    next to them): they still stop walking, but not sight or bullets,
+ *  - grass: patches on the free ground, just a look,
+ *  - fog: small patches of fog (smoke in the desert) on the free ground that hide what is in and behind them,
+ *  - hazards: patches of deadly ground of the mission's land (quicksand, pits, thin ice, swamp), more on
+ *    later levels. Never on a unit or next to the start, and never so that a part of the map gets cut off.
+ * The map itself stays as it is: trees block walking just like walls, grass and fog block nothing.
+ * Returns {trees, grass, fogs}: sets of cell indexes, and hazards: Map index -> HAZARD type.
+ */
+function addTerrain(mission, levelIndex, levelMap, map, userStartIndex, enemies) {
+    const rows = map.length;
+    const cols = map[0].length;
+    const rnd = seededRandom([...mission.id].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 11) + levelIndex * 977);
+    const at = index => map[Math.floor(index / cols)][index % cols];
+    const neighbours = index => {
+        const r = Math.floor(index / cols), c = index % cols;
+        return [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]
+            .filter(([nr, nc]) => nr >= 0 && nr < rows && nc >= 0 && nc < cols)
+            .map(([nr, nc]) => nr * cols + nc);
+    };
+    const isOwnWall = index => at(index) === '#' && levelMap[Math.floor(index / cols)]?.[index % cols] === '#';
+    const isRoomWall = index => at(index) === '#' && !isOwnWall(index);
+
+    // trees: whole clusters of the level's own walls
+    const trees = new Set();
+    const seen = new Set();
+    for (let index = 0; index < rows * cols; index++) {
+        if (seen.has(index) || !isOwnWall(index)) continue;
+        const cluster = [index];
+        seen.add(index);
+        for (let i = 0; i < cluster.length; i++) {
+            neighbours(cluster[i]).forEach(next => {
+                if (!seen.has(next) && isOwnWall(next)) {
+                    seen.add(next);
+                    cluster.push(next);
+                }
+            });
+        }
+        if (rnd() >= TREE_SHARE) continue;
+        cluster.filter(cell => !neighbours(cell).some(isRoomWall)).forEach(cell => trees.add(cell));
+    }
+
+    /** A patch of `size` free ground cells grown from a random one; `allowed` filters the cells. */
+    const growPatch = (size, allowed) => {
+        const options = [];
+        for (let index = 0; index < rows * cols; index++) {
+            if (at(index) === '.' && allowed(index)) options.push(index);
+        }
+        if (!options.length) return [];
+        const patch = [options[Math.floor(rnd() * options.length)]];
+        while (patch.length < size) {
+            const edge = patch.flatMap(neighbours)
+                .filter(next => at(next) === '.' && allowed(next) && !patch.includes(next));
+            if (!edge.length) break;
+            patch.push(edge[Math.floor(rnd() * edge.length)]);
+        }
+        return patch;
+    };
+
+    const startRow = Math.floor(userStartIndex / cols), startCol = userStartIndex % cols;
+    const gapFromStart = index => Math.max(Math.abs(Math.floor(index / cols) - startRow),
+        Math.abs(index % cols - startCol));
+
+    // hazards: each patch is kept only if every free cell can still be reached from the start around it
+    const hazards = new Map();
+    const unitCells = new Set(enemies.map(({index}) => index));
+    const allReachable = () => {
+        const seen = new Set([userStartIndex]);
+        const queue = [userStartIndex];
+        for (let i = 0; i < queue.length; i++) {
+            neighbours(queue[i]).forEach(next => {
+                if (seen.has(next) || at(next) === '#' || hazards.has(next)) return;
+                seen.add(next);
+                queue.push(next);
+            });
+        }
+        for (let index = 0; index < rows * cols; index++) {
+            if (at(index) !== '#' && !hazards.has(index) && !seen.has(index)) return false;
+        }
+        return true;
+    };
+    const kinds = HAZARDS_OF_THEME[mission.theme] || HAZARDS_OF_THEME.desert;
+    const growth = 1 + (HAZARD_GROWTH - 1) * levelIndex / Math.max(1, mission.levels.length - 1);
+    const hazardPatches = Math.max(1, Math.round(rows * cols / HAZARD_CELLS_PER_PATCH * growth));
+    for (let i = 0; i < hazardPatches; i++) {
+        const type = kinds[rnd() < 0.7 ? 0 : 1];   // mostly the land's own kind
+        const patch = growPatch(1 + Math.floor(rnd() * 3), index => gapFromStart(index) > HAZARD_START_GAP
+            && !unitCells.has(index) && !hazards.has(index));
+        patch.forEach(cell => hazards.set(cell, type));
+        if (!allReachable()) patch.forEach(cell => hazards.delete(cell));
+    }
+
+    const grass = new Set();
+    const grassPatches = Math.round(rows * cols / GRASS_CELLS_PER_PATCH);
+    for (let i = 0; i < grassPatches; i++) {
+        growPatch(1 + Math.floor(rnd() * 5), index => !hazards.has(index)).forEach(cell => grass.add(cell));
+    }
+
+    const fogs = new Set();
+    const farFromStart = index => gapFromStart(index) > FOG_START_GAP && !hazards.has(index);
+    const fogPatches = Math.max(1, Math.round(rows * cols / FOG_CELLS_PER_PATCH));
+    for (let i = 0; i < fogPatches; i++) {
+        growPatch(1 + Math.floor(rnd() * 3), index => farFromStart(index) && !fogs.has(index))
+            .forEach(cell => fogs.add(cell));
+    }
+    return {trees, grass, fogs, hazards};
+}
+
 /**
  * Turn a level map into the shape game.start() understands.
  */
@@ -658,6 +783,7 @@ export function getMissionLevel(missionId, levelIndex) {
     });
 
     addExtraAnimals(mission, levelIndex, map, enemies, userStartIndex);
+    const {trees, grass, fogs, hazards} = addTerrain(mission, levelIndex, level.map, map, userStartIndex, enemies);
 
     return {
         isMission: true,
@@ -676,8 +802,12 @@ export function getMissionLevel(missionId, levelIndex) {
         cols,
         rows,
         userStartIndex,
-        exitIndex: findExitIndex(map, userStartIndex),
-        blockIds,
+        exitIndex: findExitIndex(map, userStartIndex, hazards),
+        blockIds: blockIds.filter(index => !trees.has(index)),
+        treeIds: [...trees],
+        grassIds: [...grass],
+        fogIds: [...fogs],
+        hazards: [...hazards].map(([index, type]) => ({index, type})),
         healthIds,
         damageIds,
         enemies,

@@ -1,4 +1,5 @@
 import {getDistance, isOnBlock, isOutOfRange} from './utils'
+import {BLOCKS} from './grid';
 import {UNIT_TYPE} from "./types";
 import {game} from './game';
 import {style} from './settings';
@@ -45,7 +46,8 @@ export default class Bullet {
             return;
         }
 
-        const _isOnBlock = isOnBlock(this.lastX, this.lastY, style.bullet.radius);
+        // only walls stop bullets: they fly between the branches of trees and through fog
+        const _isOnBlock = isOnBlock(this.lastX, this.lastY, style.bullet.radius, BLOCKS.WALL);
         const _isOutOfX = isOutOfRange(this.lastX, 0, game.worldWidth)
         const _isOutY = isOutOfRange(this.lastY, 0, game.worldHeight)
 

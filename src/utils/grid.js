@@ -1,11 +1,59 @@
 /**
  * The map is a grid of cols x rows cells (16 x 8 is one screen). Blocks occupy whole cells,
  * so path finding for enemies is a simple BFS over free cells.
+ *
+ * Cell kinds:
+ *  - wall  (blockIds): blocks walking, sight and bullets; bullets and blasts break it,
+ *  - tree  (treeIds):  a bare tree - blocks walking only: you see and shoot between the branches,
+ *  - fog (fogIds): fog or smoke - blocks sight only: you walk into it and nobody sees you there,
+ *    while from inside you still see out (sight checks skip the viewer's own fog patch, see fogPatchAt),
+ *  - grass (grassIds): just ground, blocks nothing,
+ *  - hazard (hazards: [{index, type}]): a pit, quicksand, swamp or thin ice - anyone who steps in dies.
+ *    Nothing stops a step into it, but planned ways (path finding, straight moves to a target) go around it.
+ * Checks take a `kind` of blocking: 'walk' (walls + trees), 'view' (walls + fog), 'wall' (walls only),
+ * 'safe' (walls + trees + hazards: where enemies and animals plan to go).
  */
-export function createGrid({blockIds, cols = 16, rows = 8, stepX, stepY, fromX, fromY}) {
+export const BLOCKS = {WALK: 'walk', VIEW: 'view', WALL: 'wall', SAFE: 'safe'};
+
+export function createGrid({blockIds, treeIds = [], fogIds = [], grassIds = [], hazards = [], cols = 16, rows = 8,
+                               stepX, stepY, fromX, fromY}) {
     const GRID_COLS = cols;
     const GRID_ROWS = rows;
     const blocked = new Set(blockIds);
+    const trees = new Set(treeIds);
+    const fogs = new Set(fogIds);
+    const grass = new Set(grassIds);
+    const hazardTypes = new Map(hazards.map(({index, type}) => [index, type]));   // index -> type
+    /** Does the cell stop this kind of thing? */
+    const stops = (index, kind) => blocked.has(index)
+        || ((kind === BLOCKS.WALK || kind === BLOCKS.SAFE) && trees.has(index))
+        || (kind === BLOCKS.SAFE && hazardTypes.has(index))
+        || (kind === BLOCKS.VIEW && fogs.has(index));
+    // touching fog cells make one patch: index -> Set of the patch's cells
+    const fogPatches = new Map();
+    fogs.forEach(start => {
+        if (fogPatches.has(start)) return;
+        const patch = new Set([start]);
+        const queue = [start];
+        for (let i = 0; i < queue.length; i++) {
+            const index = queue[i];
+            const col = index % GRID_COLS;
+            [col > 0 ? index - 1 : -1, col < GRID_COLS - 1 ? index + 1 : -1, index - GRID_COLS, index + GRID_COLS]
+                .forEach(next => {
+                    if (fogs.has(next) && !patch.has(next)) {
+                        patch.add(next);
+                        queue.push(next);
+                    }
+                });
+        }
+        patch.forEach(index => fogPatches.set(index, patch));
+    });
+    const rectsOf = cells => [...cells].map(index => [
+        fromX + (index % GRID_COLS) * stepX,
+        fromY + Math.floor(index / GRID_COLS) * stepY,
+        stepX,
+        stepY,
+    ]);
 
     const clampCol = c => Math.max(0, Math.min(GRID_COLS - 1, c));
     const clampRow = r => Math.max(0, Math.min(GRID_ROWS - 1, r));
@@ -20,21 +68,45 @@ export function createGrid({blockIds, cols = 16, rows = 8, stepX, stepY, fromX, 
 
         /** Wall rectangles [x, y, width, height] in world coordinates. */
         getBlockRects() {
-            return [...blocked].map(index => [
-                fromX + (index % GRID_COLS) * stepX,
-                fromY + Math.floor(index / GRID_COLS) * stepY,
-                stepX,
-                stepY,
-            ]);
+            return rectsOf(blocked);
+        },
+        getTreeRects: () => rectsOf(trees),
+        getFogRects: () => rectsOf(fogs),
+        getGrassRects: () => rectsOf(grass),
+
+        isWall: index => blocked.has(index),
+
+        /** Hazard cells: [{rect, type}]. */
+        getHazards: () => [...hazardTypes].map(([index, type]) => ({rect: grid.rectOf(index), type})),
+
+        /** The hazard type under the point (x, y), or null. Outside the map: none. */
+        hazardAt(x, y) {
+            const col = Math.floor((x - fromX) / stepX);
+            const row = Math.floor((y - fromY) / stepY);
+            if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return null;
+            return hazardTypes.get(row * GRID_COLS + col) || null;
         },
 
-        /** Is any wall cell touching the rectangle? Fast replacement for scanning all walls. */
-        hasBlockInRect(x0, y0, x1, y1) {
+        /** The cells of the fog patch at (x, y) (all touching fog cells), or null when not in fog. */
+        fogPatchAt(x, y) {
+            const col = Math.floor((x - fromX) / stepX);
+            const row = Math.floor((y - fromY) / stepY);
+            if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return null;
+            return fogPatches.get(row * GRID_COLS + col) || null;
+        },
+
+        /**
+         * Is any blocking cell touching the rectangle? Fast replacement for scanning all walls.
+         * kind: what is blocked - BLOCKS.WALK (default), BLOCKS.VIEW or BLOCKS.WALL.
+         * skip: cells that do not count (the fog patch the viewer stands in).
+         */
+        hasBlockInRect(x0, y0, x1, y1, kind = BLOCKS.WALK, skip = null) {
             const c0 = Math.floor((x0 - fromX) / stepX), c1 = Math.floor((x1 - fromX) / stepX);
             const r0 = Math.floor((y0 - fromY) / stepY), r1 = Math.floor((y1 - fromY) / stepY);
             for (let r = Math.max(0, r0); r <= Math.min(GRID_ROWS - 1, r1); r++) {
                 for (let c = Math.max(0, c0); c <= Math.min(GRID_COLS - 1, c1); c++) {
-                    if (blocked.has(r * GRID_COLS + c)) return true;
+                    const index = r * GRID_COLS + c;
+                    if (stops(index, kind) && !skip?.has(index)) return true;
                 }
             }
             return false;
@@ -72,7 +144,9 @@ export function createGrid({blockIds, cols = 16, rows = 8, stepX, stepY, fromX, 
             blocked.delete(index);
         },
 
-        isFree: index => index >= 0 && index < GRID_COLS * GRID_ROWS && !blocked.has(index),
+        /** Is the cell safe ground (no wall, no tree, no hazard)? Path finding and spawn spots use it. */
+        isFree: index => index >= 0 && index < GRID_COLS * GRID_ROWS && !blocked.has(index) && !trees.has(index)
+            && !hazardTypes.has(index),
 
         cellOf(x, y) {
             const col = clampCol(Math.floor((x - fromX) / stepX));

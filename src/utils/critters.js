@@ -14,6 +14,7 @@
  */
 import {game} from './game';
 import {isLineClear, isOnBlock} from './utils';
+import {BLOCKS} from './grid';
 import {WALL_SOUND_FACTOR} from './gun';
 import {playAnimalSound} from './animal-sounds';
 import {FOOTPRINT} from './footprints';
@@ -117,7 +118,7 @@ function nearestEdgePoint(x, y, radius) {
 function isFree(x, y, radius) {
     return x > game.boardWidthFrom + radius && x < game.boardWidthTo - radius
         && y > game.boardHeightFrom + radius && y < game.boardHeightTo - radius
-        && !isOnBlock(x, y, radius);
+        && !isOnBlock(x, y, radius);   // hazards do not stop a step: whoever goes in dies
 }
 
 // ------------------------------------------------------------------ one critter
@@ -227,7 +228,7 @@ export class Critter {
     onNoise(x, y, soundDistance) {
         if (this.isDead() || this.state === STATE.ATTACK) return;
         const distance = Math.hypot(x - this.x, y - this.y);
-        const heard = isLineClear(this.x, this.y, x, y) ? soundDistance : soundDistance * WALL_SOUND_FACTOR;
+        const heard = isLineClear(this.x, this.y, x, y, 1, BLOCKS.WALL) ? soundDistance : soundDistance * WALL_SOUND_FACTOR;
         if (distance > heard) return;
         const now = performance.now();
         if (this.state === STATE.SLEEP) {
@@ -275,7 +276,7 @@ export class Critter {
         if (leader && leader.state !== STATE.SLEEP
             && Math.hypot(leader.x - this.x, leader.y - this.y) > PACK_KEEP_UP) {
             // keep up with the pack: straight when it can, around the walls when not
-            if (isLineClear(this.x, this.y, leader.x, leader.y, this.radius)) {
+            if (isLineClear(this.x, this.y, leader.x, leader.y, this.radius, BLOCKS.SAFE)) {
                 this.move(Math.atan2(leader.y - this.y, leader.x - this.x), this.config.walkSpeed * 1.2);
             } else {
                 if (!this.followPath || now - this.followPathAt > FOLLOW_PATH_TIME) {
@@ -326,7 +327,7 @@ export class Critter {
         const danger = game.critters.list.find(other => other !== this && isAlive(other)
             && predators.includes(other.kind)
             && Math.hypot(other.x - this.x, other.y - this.y) <= this.config.notice
-            && isLineClear(this.x, this.y, other.x, other.y));
+            && isLineClear(this.x, this.y, other.x, other.y, 1, BLOCKS.VIEW));
         if (!danger) return false;
         this.flee(danger, now);
         return true;

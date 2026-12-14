@@ -1,5 +1,6 @@
 import {style} from './settings'
 import {game} from './game';
+import {BLOCKS} from './grid';
 
 export function getRadianAngle(fromX, toX, fromY, toY) {
     var dx = toX - fromX;
@@ -32,12 +33,15 @@ export function isInRange(num, min, max) {
  * @param objX User x coordinate
  * @param objY User y coordinate
  * @param objRadius User radius
+ * @param kind what is blocked: BLOCKS.WALK (walls and trees), BLOCKS.VIEW (walls and fog), BLOCKS.WALL
+ * @param skip cells that do not count (a Set of indexes), e.g. the fog patch the viewer stands in
  * @returns {boolean}
  */
-export function isOnBlock(objX, objY, objRadius) {
+export function isOnBlock(objX, objY, objRadius, kind = BLOCKS.WALK, skip = null) {
     // In the game walls are grid cells: look only at the cells around the point.
     if (game.grid) {
-        return game.grid.hasBlockInRect(objX - objRadius, objY - objRadius, objX + objRadius, objY + objRadius);
+        return game.grid.hasBlockInRect(objX - objRadius, objY - objRadius, objX + objRadius, objY + objRadius,
+            kind, skip);
     }
     const rect = game.rectanglesForActiveBoard.find(rec => {
         const [x, y, width, height] = rec;
@@ -117,9 +121,15 @@ export function renderRectangle(ctx, block, options = {}) {
     ctx.lineWidth = 1;
 }
 
-export function isUnutVisiable(unit, game) {
+/**
+ * Is there a clear line of sight between the player and the unit? Walls and fog hide, trees do not.
+ * byUser: the player looks - from inside a fog patch he still sees out. false: the unit looks at the player,
+ * and the fog the player hides in counts.
+ */
+export function isUnutVisiable(unit, game, byUser = true) {
     const dots = getDotsOnUserUnitLine(unit);
-    const isBlockBetween = dots.some(dot => isOnBlock(dot[0], dot[1], 1))
+    const skip = byUser ? game.grid?.fogPatchAt(game.user.x, game.user.y) : null;
+    const isBlockBetween = dots.some(dot => isOnBlock(dot[0], dot[1], 1, BLOCKS.VIEW, skip))
     return !isBlockBetween;
 
     /**
@@ -152,10 +162,6 @@ export function isUnutVisiable(unit, game) {
     }
 }
 
-/**
- * Is the straight line between two points free of blocks?
- * With `radius` it checks a corridor wide enough for a body of that radius.
- */
 /** Does the segment cross the inside of the rectangle [x, y, w, h]? (Liang-Barsky clipping) */
 function segmentHitsRect(x0, y0, x1, y1, [rx, ry, w, h]) {
     const inset = 0.5;   // touching an edge or a corner does not block
@@ -208,12 +214,18 @@ export function isBlockSeen(x, y, block, blocks, isPointInView = () => true) {
         !blocks.some(other => other !== block && segmentHitsRect(x, y, px, py, other)));
 }
 
-export function isLineClear(fromX, fromY, toX, toY, radius = 1) {
+/**
+ * Is the straight line between two points free of blocks?
+ * With `radius` it checks a corridor wide enough for a body of that radius.
+ * kind: BLOCKS.WALK - can walk it straight (walls, trees), BLOCKS.VIEW - can see along it (walls, fog),
+ * BLOCKS.WALL - only walls count (sound).
+ */
+export function isLineClear(fromX, fromY, toX, toY, radius = 1, kind = BLOCKS.WALK) {
     const distance = getDistance(fromX, toX, fromY, toY);
     const steps = Math.ceil(distance / 4);
     for (let i = 1; i < steps; i++) {
         const t = i / steps;
-        if (isOnBlock(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, radius)) {
+        if (isOnBlock(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, radius, kind)) {
             return false;
         }
     }

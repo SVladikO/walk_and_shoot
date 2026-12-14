@@ -58,3 +58,11 @@ export const PLAY_MODE = {
     CLASSIC: 'CLASSIC',
     MISSION: 'MISSION',
 }
+
+/** Deadly ground of each land (mission levels): stepping in is death. */
+export const HAZARD = {
+    PIT: 'pit',
+    QUICKSAND: 'quicksand',
+    THIN_ICE: 'thinIce',
+    SWAMP: 'swamp',
+};

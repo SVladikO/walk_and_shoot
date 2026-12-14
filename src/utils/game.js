@@ -2,6 +2,9 @@ import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
 import {themedSkin} from "./sprites";
+import {drawFog, drawHazardDeath, drawSinking, SINK_TIME} from "./terrain-sprites";
+import {HAZARD} from "./types";
+
 import {BLAST_TIME, createBlast, drawBlast, drawArena, drawBlockDamage, drawLayerInSight, drawHitMarks, drawBurning, drawDroppedGun, drawFrozen, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, weapon_gun4, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
@@ -57,6 +60,16 @@ import {
     START_SHOCK_MINES,
     updateGrenade,
 } from "./explosives";
+
+const OWN_FOG_ALPHA = 0.7;   // fog over the patch the player hides in: he still makes himself out under it
+
+/** What the GAME OVER popup says after a hazard. */
+const HAZARD_DEATH_TEXT = {
+    [HAZARD.PIT]: 'You fell into a pit',
+    [HAZARD.QUICKSAND]: 'Swallowed by quicksand',
+    [HAZARD.THIN_ICE]: 'The ice broke under you',
+    [HAZARD.SWAMP]: 'Sucked into the swamp',
+};
 
 const distanceFromBorder = 70;
 const PLASMA_FREEZE_TIME = weapon_gun4.freezeTime;
@@ -183,6 +196,10 @@ class Game {
         this.level = level;
         this.grid = createGrid({
             blockIds: level.blockIds,
+            treeIds: level.treeIds,
+            fogIds: level.fogIds,
+            grassIds: level.grassIds,
+            hazards: level.hazards,
             cols: level.cols,
             rows: level.rows,
             stepX: this.screenMainCanvas.screenStepX,
@@ -218,6 +235,12 @@ class Game {
         this.flyBullets = [];
         this.rectangles = this.grid.getBlockRects();
         this.rectanglesForActiveBoard = this.rectangles;
+        this.treeRects = this.grid.getTreeRects();     // block walking, not sight (drawn on the map)
+        this.grassRects = this.grid.getGrassRects();   // block nothing (drawn on the map)
+        this.fogRects = this.grid.getFogRects();   // block sight, not walking (drawn over the units)
+        this.hazards = this.grid.getHazards();         // [{rect, type}]: deadly ground (drawn on the map)
+        this.deathCause = null;                        // {type, text} when a hazard killed the player
+        this.sinkings = [];                            // units swallowed by a hazard: {x, y, type, at} ripples
         this.blockHits = new Map();     // wall cell index -> damage taken
         // Footprints stay forever. The player's are painted on the map;
         // enemy ones go to their own layer, shown only where the player has a clear line of sight.
@@ -340,7 +363,7 @@ class Game {
         for (let row = Math.floor(c0 / cols); row <= Math.floor(c1 / cols); row++) {
             for (let col = c0 % cols; col <= c1 % cols; col++) {
                 const index = row * cols + col;
-                if (this.grid.isFree(index) || index < 0 || index >= cols * this.grid.rows) continue;
+                if (!this.grid.isWall(index) || index < 0 || index >= cols * this.grid.rows) continue;
                 const [bx, by] = this.grid.rectOf(index);
                 // distance from the blast to the nearest point of the cell
                 const dx = Math.max(bx - x, 0, x - (bx + stepX));
@@ -384,13 +407,16 @@ class Game {
         this.mapLayer = this.createChunkedLayer((ctx, {x, y, width, height}) => {
             // Walls of this chunk and a cell around it: their shadows and side faces reach in.
             const margin = Math.max(this.grid.stepX, this.grid.stepY) * 1.5;
-            const blocks = this.rectanglesForActiveBoard.filter(([bx, by, bw, bh]) =>
+            const near = rects => rects.filter(([bx, by, bw, bh]) =>
                 bx + bw > x - margin && bx < x + width + margin && by + bh > y - margin && by < y + height + margin);
             drawArena(ctx, {
+                hazards: this.hazards.filter(({rect}) => near([rect]).length),
+                trees: near(this.treeRects),
+                grass: near(this.grassRects),
                 width: this.worldWidth,
                 height: this.worldHeight,
                 border: distanceFromBorder,
-                blocks,
+                blocks: near(this.rectanglesForActiveBoard),
                 seed: this.arenaSeed,
                 theme: this.theme,
             });
@@ -473,9 +499,16 @@ class Game {
      * Shade all the player can not see with one color: outside the view cone and,
      * when "See behind blocks" is off, behind walls. A wall seen even in part is shown whole.
      */
-    /** Walls on the screen or close to it. */
+    /**
+     * What blocks the player's sight on the screen or close to it: walls and fog (trees do not).
+     * The fog patch the player stands in does not: from inside he sees out.
+     */
     blocksNearScreen(margin = 120) {
-        return this.rectanglesForActiveBoard.filter(([x, y, w, h]) =>
+        const ownFog = this.grid.fogPatchAt(this.user.x, this.user.y);
+        const fog = ownFog
+            ? this.fogRects.filter(([x, y, w, h]) => !ownFog.has(this.grid.cellOf(x + w / 2, y + h / 2)))
+            : this.fogRects;
+        return [...this.rectanglesForActiveBoard, ...fog].filter(([x, y, w, h]) =>
             x + w > this.camX - margin && x < this.camX + this.viewWidth + margin
             && y + h > this.camY - margin && y < this.camY + this.viewHeight + margin);
     }
@@ -557,7 +590,13 @@ class Game {
         this.clearCanvas(this.ctx);
         const visibleEnemies = this.enemies.filter(enemy => isUnutVisiable(enemy, this) || this.isVisibleAllEnemy);
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
-        this.user.render(this.mousePositionX, this.mousePositionY, this.ctx);
+        if (this.deathCause) {
+            // swallowed by the ground: the player sinks, falls or goes under the ice
+            drawHazardDeath(this.ctx, this.user, this.deathCause.type,
+                () => this.user.render(this.mousePositionX, this.mousePositionY, this.ctx));
+        } else {
+            this.user.render(this.mousePositionX, this.mousePositionY, this.ctx);
+        }
         visibleEnemies.forEach(enemy => enemy.renderBars(this.ctx));
     }
 
@@ -751,10 +790,11 @@ class Game {
             return false;
         });
         this.mines = this.mines.filter(mine => {
-            // the player's mines wait for enemies and animals; an enemy's for the player and animals
+            // the player's mines wait for enemies and animals; an enemy's for the player and animals.
+            // Raccoons, wolves and rats set off any mine.
             const walkers = mine.owner === UNIT_TYPE.UNIT || mine.demo
-                ? [this.user, ...this.enemies.filter(enemy => enemy.isAnimal || mine.demo)]
-                : this.enemies;
+                ? [this.user, ...this.enemies.filter(enemy => enemy.isAnimal || mine.demo), ...this.critters.list]
+                : [...this.enemies, ...this.critters.list];
             if (!isMineTriggered(mine, walkers, now)) return true;
             // range: a demo mine comes back on its spot
             if (mine.demo) this.range?.mineRespawns.push({spot: mine.demo, at: now + RANGE_MINE_RESPAWN_TIME});
@@ -1052,6 +1092,29 @@ class Game {
         });
     }
 
+    /** The player stepped into a pit, quicksand, swamp or thin ice: death right away. */
+    checkHazard() {
+        if (this.teleport || this.range || this.user.isDead()) return;
+        const type = this.grid.hazardAt(this.user.x, this.user.y);
+        if (!type) return;
+        this.deathCause = {type, text: HAZARD_DEATH_TEXT[type] || 'You died'};
+        this.isHealing = false;
+        this.user.health = -1;
+    }
+
+    /**
+     * An enemy, animal or critter stepped into a hazard: the same as for the player - death right away.
+     * They do not plan their way through hazards, but a chase, a charge, a flight or a wander can take them in.
+     */
+    checkUnitHazard(unit, now) {
+        if (this.range || unit.isDead()) return;
+        const type = this.grid.hazardAt(unit.x, unit.y);
+        if (!type) return;
+        unit.sunkIn = type;
+        unit.health = -1;
+        this.sinkings.push({x: unit.x, y: unit.y, type, at: now});
+    }
+
     /** All damage to the player goes here: it also breaks a running health bottle. */
     /** The player takes damage. from: {x, y} of the attacker, to mark the direction of the hit. */
     hurtUser(amount, from = null) {
@@ -1235,17 +1298,23 @@ class Game {
                 enemy.move();
             }
         });
+        this.enemies.forEach(enemy => this.checkUnitHazard(enemy, now));
         this.scanDamage(now);   // before the dead are taken away
         // Render dead enemies to static board
         this.enemies.forEach(enemy => {
             if (!enemy.isDead()) return;
-            const {x: userX, y: userY} = this.user;
-            this.addMapDecal(around(enemy.x, enemy.y, 160), ctx => enemy.render(userX, userY, ctx));
-            this.bodies.push({x: enemy.x, y: enemy.y});
-            if (enemy.isTarget) this.lastTargetDeath = {x: enemy.x, y: enemy.y};
             if (enemy.isAnimal) playAnimalSound('die', enemy.sprite, enemy.x, enemy.y);
-            if (this.level.isMission) this.dropGun(enemy);
-            if (!enemy.isAnimal && !this.range) this.bottles.push(...dropLoot(enemy));   // bottle, grenades, mine
+            if (enemy.sunkIn) {
+                // gone in a hazard: no body, no gun, no loot - and the exit door does not rise in there
+                if (enemy.isTarget) this.lastTargetDeath = null;
+            } else {
+                const {x: userX, y: userY} = this.user;
+                this.addMapDecal(around(enemy.x, enemy.y, 160), ctx => enemy.render(userX, userY, ctx));
+                this.bodies.push({x: enemy.x, y: enemy.y});
+                if (enemy.isTarget) this.lastTargetDeath = {x: enemy.x, y: enemy.y};
+                if (this.level.isMission) this.dropGun(enemy);
+                if (!enemy.isAnimal && !this.range) this.bottles.push(...dropLoot(enemy));   // bottle, grenades, mine
+            }
             if (this.range) this.recordRangeKill(enemy, now);
             if (enemy.killedByCritter) return;   // bitten to death: not the player's kill
             this.stats.kills += 1;
@@ -1256,9 +1325,12 @@ class Game {
 
         // Raccoons, wolves, rats
         this.critters.update(now);
+        this.critters.list.forEach(critter => this.checkUnitHazard(critter, now));
         this.scanDamage(now);   // bites of this frame, before dead critters are taken away
         this.critters.takeDead().forEach(critter => {
-            this.addMapDecal(around(critter.x, critter.y, critter.radius * 3 + 20), ctx => drawDeadCritter(ctx, critter));
+            if (!critter.sunkIn) {   // gone in a hazard: no body
+                this.addMapDecal(around(critter.x, critter.y, critter.radius * 3 + 20), ctx => drawDeadCritter(ctx, critter));
+            }
             playAnimalSound('die', critter.kind, critter.x, critter.y);
             if (this.range) this.recordRangeKill(critter, now);
             if (critter.killer === this.user) {
@@ -1345,6 +1417,20 @@ class Game {
         this.arcs.forEach(arc => drawArc(this.ctx, arc, now));
         this.pickupEffects = this.pickupEffects.filter(effect => now - effect.at < PICKUP_EFFECT_TIME);
         this.pickupEffects.forEach(effect => drawPickupEffect(this.ctx, effect, this.user, now));
+        this.sinkings = this.sinkings.filter(sinking => now - sinking.at < SINK_TIME);
+        this.sinkings.forEach(sinking => drawSinking(this.ctx, sinking, (now - sinking.at) / SINK_TIME));
+        // The player under the fog: drawn first, so fog and smoke cover him too. Everything in the fog is hidden;
+        // over the player's own patch it is a bit thinner, so he still makes out where he is.
+        const isUserUnder = !this.user.isDead() && !!this.grid.fogPatchAt(this.user.x, this.user.y);
+        if (isUserUnder) this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
+        const ownFog = this.grid.fogPatchAt(this.user.x, this.user.y);
+        this.fogRects
+            .filter(([x, y, w, h]) => this.isOnScreen(x + w / 2, y + h / 2, Math.max(w, h)))
+            .forEach(rect => {
+                const [x, y, w, h] = rect;
+                const own = ownFog?.has(this.grid.cellOf(x + w / 2, y + h / 2));
+                drawFog(this.ctx, rect, now, this.theme, own ? OWN_FOG_ALPHA : 1);
+            });
 
         if (!this.user.isDead()) {
             if (!this.range) {   // the shooting range shows everything: no view cone, no shadows
@@ -1363,7 +1449,7 @@ class Game {
             drawHitMarks(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, this.hitMarks,
                 HIT_MARK_TIME, now);
         }
-        this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
+        if (!isUserUnder) this.user.render(game.mousePositionX, game.mousePositionY, this.ctx);
 
         this.soundWaves = this.soundWaves.filter(wave => now - wave.startedAt < 700);
         this.soundWaves.forEach(wave => drawSoundWave(this.ctx, wave.x, wave.y, wave.radius, (now - wave.startedAt) / 700));
@@ -1404,6 +1490,7 @@ class Game {
             return;
         }
         this.user.move();
+        this.checkHazard();
         if (this.range) this.updateRange(now);
 
         if (this.level.isMission && !this.user.isDead() && this.isExitOpen()) {
@@ -1552,7 +1639,7 @@ class Game {
             this.enemies
                 .filter(enemy => !enemy.ai)   // mission enemies shoot on their own
                 .filter(enemy => !(enemy.frozenUntil > performance.now()))
-                .filter(enemy => isUnutVisiable(enemy, this))
+                .filter(enemy => isUnutVisiable(enemy, this, false))   // sees the player: no wall, no fog
                 .forEach(enemy => game.inPlay && enemy.shootSingle())
         }, 1000)
 

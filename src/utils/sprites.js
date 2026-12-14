@@ -8,6 +8,7 @@
  */
 import {GUN_TYPE} from './types';
 import {FONT_FAMILY} from './theme';
+import {drawGrass, drawHazards, drawTrees} from './terrain-sprites';
 
 import deadNomadSrc from '../img/unit-dead-nomad.webp';
 import deadRaiderSrc from '../img/unit-dead-raider.webp';
@@ -2181,7 +2182,9 @@ function drawSnowDecorations(ctx, width, height, border, rnd) {
 /**
  * Render the whole static layer: sand, decorations in the border band, play area frame and blocks.
  */
-export function drawArena(ctx, {width, height, border, blocks, seed = 7, theme = 'desert'}) {
+/** The map: ground, decorations, grass, walls and bare trees (trees, grass: cell rects, see terrain-sprites.js). */
+export function drawArena(ctx, {width, height, border, blocks, trees = [], grass = [], hazards = [], seed = 7,
+                              theme = 'desert'}) {
     const rnd = seeded(seed * 7919 + 13);
     const isSnow = theme === 'snow';
     const isJungle = theme === 'jungle';
@@ -2206,7 +2209,10 @@ export function drawArena(ctx, {width, height, border, blocks, seed = 7, theme =
     if (isSnow) drawSnowDecorations(ctx, width, height, border, rnd);
     else if (isJungle) drawJungleDecorations(ctx, width, height, border, rnd);
     else drawDecorations(ctx, width, height, border, rnd);
+    drawGrass(ctx, grass, theme);
+    drawHazards(ctx, hazards);
     drawBlocks(ctx, blocks, theme);
+    drawTrees(ctx, trees, theme);
 }
 
 const PORTRAIT = {

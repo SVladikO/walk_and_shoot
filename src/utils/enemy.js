@@ -52,6 +52,7 @@ import {ENEMY_KIND, UNIT_TYPE} from './types';
 import {FOOTPRINT} from './footprints';
 import {game} from './game';
 import {isLineClear, isOnBlock, isUnutVisiable} from './utils';
+import {BLOCKS} from './grid';
 import {WALL_SOUND_FACTOR} from './gun';
 import {style} from './settings';
 import {drawAlertMarker, drawDeadUnit, drawSleepMarks, drawProtectedRadius, drawHearingArea, drawShadow, drawUnit, drawUnitBars, drawVisionCone} from './sprites';
@@ -268,7 +269,7 @@ function angleDiff(from, to) {
 function isFreeSpot(x, y) {
     return x > game.boardWidthFrom && x < game.boardWidthTo
         && y > game.boardHeightFrom && y < game.boardHeightTo
-        && !isOnBlock(x, y, BODY_RADIUS);
+        && !isOnBlock(x, y, BODY_RADIUS);   // hazards do not stop a step: whoever goes in dies (see game.checkUnitHazard)
 }
 
 export class Enemy extends Unit {
@@ -376,7 +377,8 @@ export class Enemy extends Unit {
         const radius = this.territoryRadius();
         return game.enemies.find(other => other !== this && other.isAnimal && !other.isDead()
             && other.group !== this.group && !other.sleeping
-            && Math.hypot(other.x - center.x, other.y - center.y) <= radius);
+            && Math.hypot(other.x - center.x, other.y - center.y) <= radius
+            && isLineClear(this.x, this.y, other.x, other.y, 1, BLOCKS.VIEW));   // sees it: not through walls
     }
 
     isDead() {
@@ -407,7 +409,7 @@ export class Enemy extends Unit {
         if (this.isAnimal) {
             // a loud shot or blast close by wakes a sleeping animal; otherwise animals go by their radius
             const distance = Math.hypot(x - this.x, y - this.y);
-            const heard = isLineClear(this.x, this.y, x, y) ? soundDistance : soundDistance * WALL_SOUND_FACTOR;
+            const heard = isLineClear(this.x, this.y, x, y, 1, BLOCKS.WALL) ? soundDistance : soundDistance * WALL_SOUND_FACTOR;
             if (this.sleeping && distance <= heard * NOISE_WAKE_SHARE) this.wakeUp(now);
             return;
         }
@@ -418,7 +420,7 @@ export class Enemy extends Unit {
         if (distance > soundDistance) {
             return;
         }
-        if (distance > soundDistance * WALL_SOUND_FACTOR && !isLineClear(this.x, this.y, x, y)) {
+        if (distance > soundDistance * WALL_SOUND_FACTOR && !isLineClear(this.x, this.y, x, y, 1, BLOCKS.WALL)) {
             return;
         }
         this.isReady = true;              // heard a shot: will fire without the reaction delay
@@ -440,7 +442,7 @@ export class Enemy extends Unit {
             if (distance > this.config.viewDistance) return;
             const angle = Math.atan2(body.y - this.y, body.x - this.x);
             if (Math.abs(angleDiff(this.angle, angle)) > this.config.fov / 2) return;
-            if (!isLineClear(this.x, this.y, body.x, body.y)) return;
+            if (!isLineClear(this.x, this.y, body.x, body.y, 1, BLOCKS.VIEW)) return;
 
             this.seenBodies.add(body);
             this.state = ENEMY_STATE.SUSPICIOUS;
@@ -482,7 +484,7 @@ export class Enemy extends Unit {
         const inCone = inRange && Math.abs(angleDiff(this.angle, angleToUser)) <= this.config.fov / 2;
         const hearsSteps = distance <= HEAR_STEPS_DISTANCE && isStepping(user, performance.now());
         if (!inCone && !hearsSteps) return false;
-        return isUnutVisiable(this, game);   // the same wall check as the player's sight
+        return isUnutVisiable(this, game, false);   // walls block, and fog hides the player in it
     }
 
     /** How far the enemy sees now: its own range, or the whole screen while it is on the screen. */
@@ -704,6 +706,7 @@ export class Enemy extends Unit {
         if (!this.foe && this.config.aggroRadius && isWatched(this)) {
             const near = this.animalFoes()
                 .filter(other => other === game.user || isOnScreen(other))
+                .filter(other => isLineClear(this.x, this.y, other.x, other.y, 1, BLOCKS.VIEW))   // not through walls
                 .map(other => ({other, gap: this.gapTo(other)}))
                 .filter(({gap}) => gap <= this.config.aggroRadius)
                 .sort((a, b) => a.gap - b.gap)[0];
@@ -860,7 +863,7 @@ export class Enemy extends Unit {
         if (now - this.pathAt > PATH_REFRESH || this.pathTarget !== targetCell) {
             this.pathAt = now;
             this.pathTarget = targetCell;
-            this.directMove = isLineClear(this.x, this.y, tx, ty, BODY_RADIUS);
+            this.directMove = isLineClear(this.x, this.y, tx, ty, BODY_RADIUS, BLOCKS.SAFE);   // planned: around hazards
             this.path = this.directMove ? [] : grid.path(myCell, targetCell);
         }
 
@@ -959,7 +962,7 @@ export class Enemy extends Unit {
             .filter(other => other.isAnimal && !other.isDead() && !other.sleeping && isOnScreen(other))
             .filter(other => other.foe === this || (other.config.aggroRadius
                 && Math.hypot(other.x - this.x, other.y - this.y) <= ANIMAL_DANGER_DISTANCE))
-            .filter(other => isLineClear(this.x, this.y, other.x, other.y))
+            .filter(other => isLineClear(this.x, this.y, other.x, other.y, 1, BLOCKS.VIEW))
             .sort((a, b) => Math.hypot(a.x - this.x, a.y - this.y) - Math.hypot(b.x - this.x, b.y - this.y))[0];
         if (animal) {
             this.foe = animal;
@@ -973,7 +976,7 @@ export class Enemy extends Unit {
         this.weaponLowered = false;
         const angle = Math.atan2(animal.y - this.y, animal.x - this.x);
         let heading = null;
-        const inSight = isLineClear(this.x, this.y, animal.x, animal.y);
+        const inSight = isLineClear(this.x, this.y, animal.x, animal.y, 1, BLOCKS.VIEW);
         if (!inSight || (this.config.onSpot === 'chase' && distance > this.config.range)) {
             heading = this.goTo(animal.x, animal.y, this.config.chaseSpeed, now);
         }

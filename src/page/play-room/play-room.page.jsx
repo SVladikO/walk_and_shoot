@@ -51,6 +51,7 @@ import {
     SettingsItemWrapper,
     StatusPanel,
     Title,
+    DeathCause,
     Toggle,
     VolumeRow,
     Wrapper,
@@ -730,6 +731,7 @@ const TryAgainPopup = ({level, onRetry}) => {
         <Overlay>
             <Popup>
                 <Title>GAME OVER</Title>
+                {game.deathCause && <DeathCause>{game.deathCause.text}</DeathCause>}
                 <ButtonRow>
                     <GameButton onClick={() => {
                         dispatch(setIsUserDead(false))

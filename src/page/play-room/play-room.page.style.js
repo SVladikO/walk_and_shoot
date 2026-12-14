@@ -157,6 +157,14 @@ export const Title = styled.div`
     -webkit-text-stroke: 1px ${colors.ink};
 `;
 
+/** Under GAME OVER: what killed the player (a hazard). */
+export const DeathCause = styled.div`
+    text-align: center;
+    font-size: 20px;
+    margin: -6px 0 6px;
+    color: ${colors.ink};
+`;
+
 export const SettingsItemWrapper = styled.label`
     display: flex;
     justify-content: space-between;
