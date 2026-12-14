@@ -10,6 +10,7 @@ import {game} from './game';
 import {getAudio, noise, tone} from './animal-sounds';
 import {playAnnoyingSound} from './explosion-sound';
 import {ZAP_SOUNDS, ZAP_SOUND_VARIANT} from './zap-sounds';
+import {groupGain, SOUND_GROUP} from './sound-volume';
 
 export const LIGHTNING_DAMAGE_SHARE = 0.5;   // of the player's current health
 export const LIGHTNING_TIME = 1400;          // ms the strike stays on screen (text included)
@@ -405,7 +406,8 @@ export function drawShocked(ctx, x, y, size, now) {
  */
 export function playZapSound(x, y, {loud = 1, oddSound = false, soundVariant = null} = {}) {
     const level = game.shootVolume ?? 0;
-    if (level <= 0) return;
+    const gain = groupGain(SOUND_GROUP.GRENADES);
+    if (level <= 0 || gain <= 0) return;
     const ctx = getAudio();
     if (!ctx) return;
     const user = game.user;
@@ -413,7 +415,7 @@ export function playZapSound(x, y, {loud = 1, oddSound = false, soundVariant = n
     const near = Math.max(0, 1 - distance / (1100 * Math.sqrt(loud)));
     if (near <= 0) return;
     const out = ctx.createGain();
-    out.gain.value = Math.min(1, level / 5) * 0.9 * near * loud;
+    out.gain.value = Math.min(1, level / 5) * gain * 0.9 * near * loud;
     out.connect(ctx.destination);
     const t = ctx.currentTime + 0.01;
     if (oddSound) {

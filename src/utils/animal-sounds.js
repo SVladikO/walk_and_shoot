@@ -6,6 +6,7 @@
  * Volume follows the game sound volume and gets lower with distance from the player.
  */
 import {game} from './game';
+import {groupGain, SOUND_GROUP} from './sound-volume';
 
 export const ANIMAL_VOICE = {
     RACCOON: 'RACCOON',
@@ -306,7 +307,8 @@ export function playAnimalSound(event, voice, x, y) {
     const file = ANIMAL_RECORDINGS[event]?.[voice];
     const make = ANIMAL_VOICES[event]?.[voice];
     const level = game.shootVolume ?? 0;
-    if ((!make && !file) || level <= 0 || !game.user) return;
+    const gain = groupGain(SOUND_GROUP.ANIMALS);
+    if ((!make && !file) || level <= 0 || gain <= 0 || !game.user) return;
     const distance = Math.hypot(x - game.user.x, y - game.user.y);
     if (distance > HEAR_DISTANCE) return;
     const key = `${event}_${voice}`;
@@ -314,7 +316,13 @@ export function playAnimalSound(event, voice, x, y) {
     if (now - (lastPlayed.get(key) || 0) < MIN_GAP) return;
     lastPlayed.set(key, now);
 
-    const loudness = Math.min(1, level / 5) * 0.6 * (1 - distance / HEAR_DISTANCE);
+    playAnimalVoice(event, voice, Math.min(1, level / 5) * gain * 0.6 * (1 - distance / HEAR_DISTANCE));
+}
+
+/** An animal voice at `loudness` (0.6 = normal, right next to the player): its recording, else the made-up voice. */
+export function playAnimalVoice(event, voice, loudness) {
+    const file = ANIMAL_RECORDINGS[event]?.[voice];
+    const make = ANIMAL_VOICES[event]?.[voice];
     if (file) {
         const sound = new Audio(`${process.env.PUBLIC_URL}/sound/${file}`);
         sound.volume = Math.min(1, loudness * 1.3);
@@ -322,7 +330,7 @@ export function playAnimalSound(event, voice, x, y) {
         return;
     }
     const ctx = getAudio();
-    if (!ctx) return;
+    if (!ctx || !make) return;
     const out = ctx.createGain();
     out.gain.value = loudness;
     out.connect(ctx.destination);

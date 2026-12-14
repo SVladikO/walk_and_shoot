@@ -1,0 +1,10 @@
+Snow and jungle footstep sounds from Freesound (freesound.org), all CC0 1.0 (public domain, no credit required).
+Downloaded 2026-12-14 as Freesound previews; one typical step cut from each (0.36 s, from the time below),
+made mono, 60 Hz high-pass, short fade in/out, peak -1 dB. Files: snow_step_<n>.mp3, jungle_step_<n>.mp3.
+
+snow_step_1.mp3   Footsteps or Walking in Hard Crunchy Snow           by mshahen     https://freesound.org/people/mshahen/sounds/559459/     from 19.61 s
+snow_step_2.mp3   sfx_snow_footstep-01.wav                            by bajko       https://freesound.org/people/bajko/sounds/378056/       from 117.39 s
+snow_step_3.mp3   Footsteps_Mountain_Boots_Snow_Walk_Mono.wav         by Nox_Sound   https://freesound.org/people/Nox_Sound/sounds/613849/   from 1.90 s
+jungle_step_1.mp3 Walking forest wet leaves foley trousers rustle.wav by nickmaysoundmusic  https://freesound.org/people/nickmaysoundmusic/sounds/503262/   from 28.65 s
+jungle_step_2.mp3 01-20 Footsteps, sneakers on dry leaves.wav         by SpliceSound        https://freesound.org/people/SpliceSound/sounds/218305/         from 54.16 s
+jungle_step_3.mp3 Walking in the woods, crunching sticks underfoot    by f-r-a-g-i-l-e      https://freesound.org/people/f-r-a-g-i-l-e/sounds/506272/       from 13.40 s

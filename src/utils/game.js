@@ -65,6 +65,7 @@ import {
 const OWN_FOG_ALPHA = 0.7;   // fog over the patch the player hides in: he still makes himself out under it
 const ANIMAL_ARRIVE_TIME = [30000, 60000];   // ms of play between two big animals coming from outside the map
 const rand = (min, max) => min + Math.random() * (max - min);
+const MINE_CHAIN_DELAY = 150;  // ms - a mine caught in a blast goes off this much later (mines in a row: one by one)
 const STARTLE_GAP = 60;      // px past the edge of a blast: animals and critters there wake up, then attack or run
 
 /** What the GAME OVER popup says after a hazard. */
@@ -114,6 +115,7 @@ class Game {
              onUserDied = () => {},
              gameSpeed,
              shootVolume,
+             soundVolumes,
              isBulletFlyLimited,
              isUserControlBulletDirection,
              isBigBulletsImageEnabled,
@@ -166,6 +168,7 @@ class Game {
 
         this.gameSpeed = gameSpeed;
         this.shootVolume = shootVolume;
+        this.soundVolumes = {...soundVolumes};   // loudness of each group of sounds (sound-volume.js)
         game.isBulletFlyLimited = isBulletFlyLimited;
         this.inPlay = false;
         this.levelId = 0;
@@ -852,21 +855,38 @@ class Game {
         });
         this.mines = this.mines.filter(mine => {
             // the player's mines wait for enemies and animals; an enemy's for the player and animals.
-            // Raccoons, wolves and rats set off any mine.
+            // Raccoons, wolves and rats set off any mine. A blast close by sets off any mine too (setOffMinesNear).
             const walkers = mine.owner === UNIT_TYPE.UNIT || mine.demo
                 ? [this.user, ...this.enemies.filter(enemy => enemy.isAnimal || mine.demo), ...this.critters.list]
                 : [...this.enemies, ...this.critters.list];
-            if (!isMineTriggered(mine, walkers, now)) return true;
-            // range: a demo mine comes back on its spot
-            if (mine.demo) this.range?.mineRespawns.push({spot: mine.demo, at: now + RANGE_MINE_RESPAWN_TIME});
-            if (mine.shock) {
-                this.shock(mine.x, mine.y, SHOCK_MINE, mine.owner, now);
-            } else if (mine.owner === UNIT_TYPE.UNIT) {
-                this.explode(mine.x, mine.y, MINE, 1, UNIT_TYPE.UNIT, {hurtsAll: true});
-            } else {
-                this.explode(mine.x, mine.y, MINE, 1, UNIT_TYPE.USER);
-            }
+            const isBlown = mine.blowAt !== undefined && now >= mine.blowAt;
+            if (!isBlown && !isMineTriggered(mine, walkers, now)) return true;
+            this.detonateMine(mine, now);
             return false;
+        });
+    }
+
+    /** A mine goes off: its blast (or lightning), as its owner's - an enemy's mine hurts everyone. */
+    detonateMine(mine, now) {
+        // range: a demo mine comes back on its spot
+        if (mine.demo) this.range?.mineRespawns.push({spot: mine.demo, at: now + RANGE_MINE_RESPAWN_TIME});
+        if (mine.shock) {
+            this.shock(mine.x, mine.y, SHOCK_MINE, mine.owner, now);
+        } else if (mine.owner === UNIT_TYPE.UNIT) {
+            this.explode(mine.x, mine.y, MINE, 1, UNIT_TYPE.UNIT, {hurtsAll: true});
+        } else {
+            this.explode(mine.x, mine.y, MINE, 1, UNIT_TYPE.USER);
+        }
+    }
+
+    /**
+     * A blast at (x, y) sets off every mine in its radius - anybody's, armed or not - MINE_CHAIN_DELAY ms later,
+     * so mines next to each other go off one after another, each with its own damage.
+     */
+    setOffMinesNear(x, y, radius, now = performance.now()) {
+        this.mines.forEach(mine => {
+            if (mine.blowAt !== undefined || Math.hypot(mine.x - x, mine.y - y) > radius) return;
+            mine.blowAt = now + MINE_CHAIN_DELAY;
         });
     }
 
@@ -1224,6 +1244,7 @@ class Game {
             return damage * (1 - 0.5 * distance / radius);
         };
         this.explosions.push(createBlast(x, y, radius));
+        this.setOffMinesNear(x, y, radius);
         playExplosionSound(x, y, Math.max(radius, 45), {loud, oddSound, soundVariant});
         this.shakeCamera(x, y);
         this.blastBlocks(x, y, blockRadius, blockDamage);
@@ -1291,6 +1312,7 @@ class Game {
         const damageAt = distance => (damageSteps.find(([r]) => distance <= r) || [0, 0])[1];
         const byUser = ownerType === UNIT_TYPE.USER;
         this.shockBursts.push(createShockBlast(x, y, radius));
+        this.setOffMinesNear(x, y, radius, now);
         playZapSound(x, y, {loud, oddSound, soundVariant});
         this.shakeCamera(x, y);
         this.addMapDecal(around(x, y, 50), ctx => drawLightningScorch(ctx, x, y));

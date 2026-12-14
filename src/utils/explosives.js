@@ -10,6 +10,8 @@
  * A grenade hurts everyone in its radius, whoever threw it: the player, the thrower and other enemies.
  * 5% of grenades are powerful (every ring twice as wide, a louder bang); 5% go off with an annoying sound.
  * A mine hurts every enemy in the radius, and the player too (half damage), so keep away.
+ * A blast (grenade, rocket, mine, shock) sets off every mine in its radius, anybody's: a grenade thrown on a mine
+ * makes both go off, and mines next to each other go off one after another, each with its own damage.
  * Enemy gunners throw the same grenades at the player (1-2 each), and some put mines on their way:
  * an enemy mine goes off when the player or an animal steps on it (gangsters know where theirs are).
  */

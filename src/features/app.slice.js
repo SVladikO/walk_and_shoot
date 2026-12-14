@@ -4,6 +4,7 @@ import {LOCAL_STORAGE_KEY, LocalStorage} from "../utils/localStorage";
 import {levels} from "../utils/levels.data";
 import {PLAY_MODE} from "../utils/types";
 import {DEFAULT_MISSION_ID} from "../utils/mission.data";
+import {DEFAULT_SOUND_VOLUMES} from "../utils/sound-volume";
 
 const defaultState = {
     selectedLevel: 1,
@@ -11,7 +12,8 @@ const defaultState = {
     gameSpeed: 2,
     isUserDead: false,
     isGamePaused: false,
-    shootVolume: 0,   // 0 - 10, 0 = no shot sounds
+    shootVolume: 0,   // master volume of all sounds: 0 - 10, 0 = no sounds
+    soundVolumes: DEFAULT_SOUND_VOLUMES,   // {steps, animals, shots, grenades}: 0 - 10 each, 5 = normal
     isBulletFlyLimited: true,
     isShowSettings: false,
     isUserControlBulletDirection: false,
@@ -33,6 +35,7 @@ const saved = LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app || {};
 const {isUserSoundEnabled, isEnemySoundEnabled, ...savedState} = saved;
 delete savedState.isSeeBehindBlocks;   // an old setting, gone: walls always hide what is behind them
 const state = {...defaultState, ...savedState};
+state.soundVolumes = {...DEFAULT_SOUND_VOLUMES, ...savedState.soundVolumes};   // a new group gets its default
 // Results saved before there were several missions belong to the first mission.
 const progressKeys = Object.keys(state.missionProgress || {});
 if (progressKeys.length && progressKeys.every(key => /^\d+$/.test(key))) {
@@ -88,6 +91,12 @@ const appSlice = createSlice({
             const volume = Math.max(0, Math.min(10, Math.round(payload)));
             state.shootVolume = volume;
             game.shootVolume = volume;
+        },
+        /** payload: {group: SOUND_GROUP, volume: 0 - 10}. */
+        setSoundVolume: (state, {payload: {group, volume}}) => {
+            const level = Math.max(0, Math.min(10, Math.round(volume)));
+            state.soundVolumes[group] = level;
+            game.soundVolumes = {...game.soundVolumes, [group]: level};
         },
         increaseGameSpeed: state => {
             state.gameSpeed += 1;
@@ -154,6 +163,7 @@ const appSlice = createSlice({
 export const {
     setSelectedLevel,
     setShootVolume,
+    setSoundVolume,
     selectMissionLevel,
     recordMissionAttempt,
     recordMissionFail,

@@ -15,6 +15,7 @@ import {
     setIsVisibleAllEnemy,
     setIsStepsOnlyInSight,
     setShootVolume,
+    setSoundVolume,
     selectMissionLevel,
     recordMissionAttempt,
     recordMissionFail,
@@ -76,6 +77,8 @@ import {missionUrl, URL} from "../../App";
 import {getEnemyGunTypes} from "../../utils/enemy";
 import {getRangeLevel, RANGE_TARGETS, TARGETS_PER_ROW} from "../../utils/range.data";
 import {GRENADE, MINE, SHOCK_GRENADE, SHOCK_MINE} from "../../utils/explosives";
+import {SOUND_GROUP} from "../../utils/sound-volume";
+import {previewSoundGroup} from "../../utils/sound-preview";
 
 /** Header damage tags of the explosives, worked out from their settings. */
 const GRENADE_STEPS = GRENADE.damageSteps || [[GRENADE.radius, GRENADE.damage]];
@@ -127,6 +130,7 @@ const PlayRoomPage = ({isRange = false}) => {
         isShowSettings,
         isUserDead,
         shootVolume,
+        soundVolumes,
         gameSpeed,
         isBulletFlyLimited,
         isUserControlBulletDirection,
@@ -168,6 +172,7 @@ const PlayRoomPage = ({isRange = false}) => {
             onLevelComplete,
             onUserDied,
             shootVolume,
+            soundVolumes,
             isBulletFlyLimited,
             gameSpeed,
             isUserControlBulletDirection,
@@ -653,10 +658,41 @@ const ZoomControls = () => {
     );
 };
 
+/** The volume of each group of sounds, under the master volume. */
+const SOUND_GROUP_SLIDERS = [
+    [SOUND_GROUP.STEPS, 'Steps'],
+    [SOUND_GROUP.ANIMALS, 'Animals'],
+    [SOUND_GROUP.SHOTS, 'Shots'],
+    [SOUND_GROUP.GRENADES, 'Grenades'],
+];
+
+/**
+ * A 0-10 volume slider. After a change it plays one sound of its group at the new volume
+ * (once when the slider stops moving, not on every step of a drag).
+ */
+const VolumeSlider = ({label, value, group, $sub, onChange}) => {
+    const timer = useRef(null);
+    useEffect(() => () => clearTimeout(timer.current), []);
+    const change = volume => {
+        onChange(volume);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => previewSoundGroup(group), 150);
+    };
+    return (
+        <VolumeRow $sub={$sub}>
+            <span>{label}</span>
+            <input type="range" min="0" max="10" step="1" value={value} aria-label={label}
+                   onChange={e => change(Number(e.target.value))}/>
+            <b>{value === 0 ? 'OFF' : value}</b>
+        </VolumeRow>
+    );
+};
+
 const Settings = () => {
     let navigate = useNavigate();
     const {
         shootVolume,
+        soundVolumes,
         gameSpeed,
         isBulletFlyLimited,
         isUserControlBulletDirection,
@@ -680,19 +716,12 @@ const Settings = () => {
         <Overlay>
             <Popup>
                 <Title>SETTINGS</Title>
-                <VolumeRow>
-                    <span>Shot volume</span>
-                    <input
-                        type="range"
-                        min="0"
-                        max="10"
-                        step="1"
-                        value={shootVolume}
-                        aria-label="Shot volume"
-                        onChange={e => dispatch(setShootVolume(Number(e.target.value)))}
-                    />
-                    <b>{shootVolume === 0 ? 'OFF' : shootVolume}</b>
-                </VolumeRow>
+                <VolumeSlider label="Master volume" value={shootVolume}
+                              onChange={volume => dispatch(setShootVolume(volume))}/>
+                {SOUND_GROUP_SLIDERS.map(([group, label]) => (
+                    <VolumeSlider key={group} $sub label={label} group={group} value={soundVolumes[group]}
+                                  onChange={volume => dispatch(setSoundVolume({group, volume}))}/>
+                ))}
                 <SettingsItem is={isBulletFlyLimited} label="Limit bullet distance"
                               onClick={onSwitchBulletFlyLimited}/>
                 <SettingsItem is={isUserControlBulletDirection} label="User control bullet direction"

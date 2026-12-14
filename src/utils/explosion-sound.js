@@ -5,6 +5,7 @@
 import {game} from './game';
 import {getAudio, noise, tone} from './animal-sounds';
 import {GRENADE_SOUNDS} from './grenade-sounds';
+import {groupGain, SOUND_GROUP} from './sound-volume';
 
 const HEAR_DISTANCE = 1400;   // px - farther than that the blast is not heard
 
@@ -15,7 +16,8 @@ const HEAR_DISTANCE = 1400;   // px - farther than that the blast is not heard
  */
 export function playExplosionSound(x, y, size = 40, {loud = 1, oddSound = false, soundVariant = null} = {}) {
     const level = game.shootVolume ?? 0;
-    if (level <= 0 || !game.user) return;
+    const gain = groupGain(SOUND_GROUP.GRENADES);
+    if (level <= 0 || gain <= 0 || !game.user) return;
     const hearDistance = HEAR_DISTANCE * Math.sqrt(loud);
     const distance = Math.hypot(x - game.user.x, y - game.user.y);
     if (distance > hearDistance) return;
@@ -23,7 +25,7 @@ export function playExplosionSound(x, y, size = 40, {loud = 1, oddSound = false,
     if (!ctx) return;
 
     const out = ctx.createGain();
-    out.gain.value = Math.min(1, level / 5) * 0.9 * loud * (1 - distance / hearDistance);
+    out.gain.value = Math.min(1, level / 5) * gain * 0.9 * loud * (1 - distance / hearDistance);
     out.connect(ctx.destination);
     const t = ctx.currentTime + 0.01;
     if (oddSound) {

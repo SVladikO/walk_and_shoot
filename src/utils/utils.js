@@ -1,5 +1,6 @@
 import {style} from './settings'
 import {game} from './game';
+import {groupGain, SOUND_GROUP} from './sound-volume';
 import {BLOCKS} from './grid';
 
 export function getRadianAngle(fromX, toX, fromY, toY) {
@@ -82,16 +83,17 @@ export function showGameOver(game) {
 }
 
 /**
- * Play a gun sound. `volume` is the sound's own loudness; the "Shot volume" setting
- * (0-10, 5 = normal) scales it, 0 mutes all shots.
+ * Play a gun sound. `volume` is the sound's own loudness; the master volume and the "Shots" volume
+ * (0-10 each, 5 = normal) scale it, 0 mutes it.
  */
 export function playSound(src, volume = 0.2) {
     const level = game.shootVolume ?? 0;
-    if (level <= 0) {
+    const gain = groupGain(SOUND_GROUP.SHOTS);
+    if (level <= 0 || gain <= 0) {
         return;
     }
     const audio = new Audio(src);
-    audio.volume = Math.min(1, volume * level / 5);
+    audio.volume = Math.min(1, volume * level / 5 * gain);
     audio.play().catch(() => {});   // the browser may block sound until the first click
 }
 

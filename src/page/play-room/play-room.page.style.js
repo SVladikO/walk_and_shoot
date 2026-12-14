@@ -634,14 +634,14 @@ export const BoostTimer = styled.div`
     }
 `;
 
-/** Settings row with a 0-10 slider. */
+/** Settings row with a 0-10 slider. $sub: a group's volume under the master one - smaller and moved in. */
 export const VolumeRow = styled.label`
     display: grid;
     grid-template-columns: 1fr 150px 36px;
     align-items: center;
     gap: 10px;
-    font-size: 22px;
-    padding: 4px 0;
+    font-size: ${p => p.$sub ? 18 : 22}px;
+    padding: ${p => p.$sub ? '2px 0 2px 18px' : '4px 0'};
     border-bottom: 1px dashed rgba(20, 48, 51, 0.25);
 
     input {

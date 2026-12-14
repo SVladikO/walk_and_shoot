@@ -54,16 +54,79 @@ export const VolumeBox = styled.label`
     }
 `;
 
-export const Group = styled.section`
+/** Links to each section, under the header: one chip per section in its color. */
+export const JumpNav = styled.nav`
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
     max-width: 900px;
-    margin: 0 auto 28px;
+    margin: 0 auto 24px;
+    padding: 10px 0;
+    background: ${colors.bg};
+`;
+
+export const JumpLink = styled.a`
+    ${displayFont};
+    padding: 6px 14px;
+    font-size: 18px;
+    color: ${colors.ink};
+    text-decoration: none;
+    background: ${p => p.$accent};
+    border-radius: 16px;
+
+    &:hover {
+        filter: brightness(1.15);
+    }
+`;
+
+/** A section: every mission, one mission or the choices - a card with a bar in its color on the left. */
+export const Section = styled.section`
+    max-width: 900px;
+    margin: 0 auto 36px;
+    padding: 0 18px 6px;
+    background: rgba(0, 0, 0, 0.14);
+    border-left: 6px solid ${p => p.$accent};
+    border-radius: 6px;
+    scroll-margin-top: 64px;
+`;
+
+export const SectionHeader = styled.div`
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding: 14px 0 10px;
+    margin-bottom: 14px;
+    border-bottom: 2px solid ${p => p.$accent};
 
     h2 {
         ${displayFont};
-        margin: 0 0 10px;
-        font-size: 30px;
+        margin: 0;
+        font-size: 36px;
         font-style: italic;
-        border-bottom: 2px solid rgba(246, 233, 207, 0.6);
+        color: ${p => p.$accent};
+    }
+
+    span {
+        font-family: Arial, sans-serif;
+        font-size: 14px;
+        letter-spacing: 0;
+        opacity: 0.7;
+    }
+`;
+
+export const Group = styled.div`
+    margin-bottom: 20px;
+
+    h3 {
+        ${displayFont};
+        margin: 0 0 8px;
+        font-size: 24px;
+        font-style: italic;
+        opacity: 0.85;
     }
 `;
 
