@@ -475,6 +475,32 @@ function addHorizontalCuts(map) {
 }
 
 /**
+ * Where the exit door goes: the free ground cell farthest (by walking) from the player start,
+ * so the player crosses the whole map to leave.
+ */
+function findExitIndex(map, startIndex) {
+    const cols = map[0].length;
+    const rows = map.length;
+    const isFree = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols && map[r][c] !== '#';
+    const seen = new Set([startIndex]);
+    const queue = [startIndex];
+    let best = -1;
+    for (let i = 0; i < queue.length; i++) {
+        const index = queue[i];
+        const r = Math.floor(index / cols), c = index % cols;
+        if (map[r][c] === '.') best = index;   // BFS order: the last plain cell is the farthest
+        [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].forEach(([nr, nc]) => {
+            const next = nr * cols + nc;
+            if (isFree(nr, nc) && !seen.has(next)) {
+                seen.add(next);
+                queue.push(next);
+            }
+        });
+    }
+    return best;
+}
+
+/**
  * Turn a level map into the shape game.start() understands.
  */
 export function getMissionLevel(missionId, levelIndex) {
@@ -525,6 +551,7 @@ export function getMissionLevel(missionId, levelIndex) {
         cols,
         rows,
         userStartIndex,
+        exitIndex: findExitIndex(map, userStartIndex),
         blockIds,
         healthIds,
         damageIds,

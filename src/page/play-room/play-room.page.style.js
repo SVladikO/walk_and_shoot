@@ -367,6 +367,33 @@ const bannerFade = keyframes`
     100% { opacity: 0; visibility: hidden; }
 `;
 
+const noticeFade = keyframes`
+    0% { opacity: 0; transform: translate(-50%, -8px); }
+    8% { opacity: 1; transform: translate(-50%, 0); }
+    85% { opacity: 1; }
+    100% { opacity: 0; }
+`;
+
+/** Small message at the top of the game for 4 s, e.g. when the exit door opens. */
+export const GameNotice = styled.div`
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    z-index: 2;
+    max-width: calc(100vw - 40px);
+    padding: 7px 16px;
+    font-family: system-ui, sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    color: ${colors.cream};
+    background: rgba(20, 41, 43, 0.9);
+    border: 2px solid #8fd3ff;
+    border-radius: 8px;
+    box-shadow: 0 0 12px rgba(143, 211, 255, 0.45);
+    pointer-events: none;
+    animation: ${noticeFade} 4s ease forwards;
+`;
+
 /** Level name and brief, shown for a few seconds when a mission level starts. */
 export const LevelBanner = styled.div`
     ${displayFont};

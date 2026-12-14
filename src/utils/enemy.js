@@ -14,7 +14,7 @@
  */
 /*
  * Animals (tiger, bear, elephant and the snow ones) have their own rules, see updateAnimal():
- * - They attack anyone (the player, another animal, a cat, dog or rat) that comes within
+ * - They attack anyone (the player, another animal, a raccoon, wolf or rat) that comes within
  *   their aggression radius: the gap between the two bodies, in px. Without a radius an animal never starts a fight.
  * - An animal starts fights only after the player has seen it (game marks it seenByUser):
  *   nothing happens off screen, the fights are for the player to watch.
@@ -368,10 +368,11 @@ export class Enemy extends Unit {
         if (!this.provoked || user.isDead()) {
             return false;
         }
-        // Sight is fair: if the player can see this enemy (it is on the screen, no wall between)
-        // and the player is inside its view cone, the enemy sees the player too, however far.
-        // Only from behind its back the player stays unseen (until a shot or a hit gives him away).
-        const inRange = distance <= this.config.viewDistance || game.isOnScreen(this.x, this.y);
+        // Sight is fair both ways: the enemy sees the player only while the player can see the enemy -
+        // the map cell it stands on is fully on the screen (no wall between) - and the player is in its view cone.
+        // Then it sees however far. Off the screen (above / below / to the side) it never sees the player.
+        // From behind its back the player stays unseen too (until a shot or a hit gives him away).
+        const inRange = game.isCellOnScreen(this.x, this.y);
         const inCone = inRange && Math.abs(angleDiff(this.angle, angleToUser)) <= this.config.fov / 2;
         const hearsSteps = distance <= HEAR_STEPS_DISTANCE && isStepping(user, performance.now());
         if (!inCone && !hearsSteps) return false;
@@ -380,7 +381,7 @@ export class Enemy extends Unit {
 
     /** How far the enemy sees now: its own range, or the whole screen while it is on the screen. */
     sightDistance() {
-        if (!game.isOnScreen(this.x, this.y)) {
+        if (!game.isCellOnScreen(this.x, this.y)) {
             return this.config.viewDistance;
         }
         return Math.max(this.config.viewDistance, Math.hypot(game.viewWidth, game.viewHeight));
@@ -490,7 +491,7 @@ export class Enemy extends Unit {
 
     // ------------------------------------------------------------------ animals
 
-    /** Everyone an animal may fight: the player, other animals (not its own herd), cats, dogs and rats. */
+    /** Everyone an animal may fight: the player, other animals (not its own herd), raccoons, wolves and rats. */
     animalFoes() {
         return [
             game.user,
@@ -605,7 +606,7 @@ export class Enemy extends Unit {
         if (this.config.herd) this.herdMembers().forEach(member => member.leaveExit = exit);   // the herd goes too
     }
 
-    /** Bite / claws / trunk: the player, another animal or a cat, dog or rat. */
+    /** Bite / claws / trunk: the player, another animal or a raccoon, wolf or rat. */
     tryBite(now, foe, gap, toFoe) {
         if (now < this.nextAttackAt || gap > this.biteGap()) return;
         if (Math.abs(angleDiff(this.angle, toFoe)) > 0.9) return;

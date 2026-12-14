@@ -39,6 +39,7 @@ import {
     PausedLabel,
     HudBottleButton,
     LevelBanner,
+    GameNotice,
     ResultStars,
     ResultTable,
     IconButton,
@@ -179,6 +180,7 @@ const PlayRoomPage = ({isRange = false}) => {
                 <CanvasBoard id="static_canvas_game_board"/>
                 <CanvasBoard id="canvas_game_board"/>
                 <ZoomControls/>
+                <Notice/>
                 <GameControls disabled={isUserDead || !!result}/>
                 {level.isRange && <RangePanel runId={runId}/>}
                 {level.isMission && (
@@ -206,6 +208,30 @@ const PlayRoomPage = ({isRange = false}) => {
         </Wrapper>
     )
 }
+
+const NOTICE_TIME = 4000;   // ms a game notice stays on screen
+
+/** A short message from the game (game.notice), shown for 4 s. */
+const Notice = () => {
+    const [notice, setNotice] = useState(null);
+    useEffect(() => {
+        let lastId = game.notice?.id;   // an old notice from before this mount is not shown again
+        let hideTimer = null;
+        const id = setInterval(() => {
+            const next = game.notice;
+            if (!next || next.id === lastId) return;
+            lastId = next.id;
+            setNotice(next);
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(() => setNotice(null), NOTICE_TIME);
+        }, 100);
+        return () => {
+            clearInterval(id);
+            clearTimeout(hideTimer);
+        };
+    }, []);
+    return notice ? <GameNotice key={notice.id}>{notice.icon} {notice.text}</GameNotice> : null;
+};
 
 /**
  * Read player stats from the game loop for the HUD.
@@ -313,7 +339,7 @@ const Header = ({level}) => {
                         {level.isRange
                             ? 'SHOOTING RANGE'
                             : level.isMission ? `MISSION ${level.levelIndex + 1}/${level.levelCount}` : `LEVEL ${selectedLevel + 1}`}
-                        {level.isMission && <small> · GANGSTERS LEFT {targetsLeft}</small>}
+                        {level.isMission && <small> · {targetsLeft ? `GANGSTERS LEFT ${targetsLeft}` : 'EXIT OPEN: GO TO THE DOOR'}</small>}
                     </div>
                     <HealthRow>
                         <Heart/>

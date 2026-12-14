@@ -3,7 +3,7 @@
  * each new print is handed to onPrint (the game paints it on the static map layer once).
  */
 
-/** One print shape per walker: people, each big animal, cats, dogs and rats. */
+/** One print shape per walker: people, each big animal, raccoons, wolves and rats. */
 export const FOOTPRINT = {
     BOOT: 'BOOT',
     TIGER: 'TIGER',
@@ -12,8 +12,8 @@ export const FOOTPRINT = {
     POLAR_BEAR: 'POLAR_BEAR',
     ELEPHANT: 'ELEPHANT',
     MAMMOTH: 'MAMMOTH',
-    DOG: 'DOG',
-    CAT: 'CAT',
+    WOLF: 'WOLF',
+    RACCOON: 'RACCOON',
     RAT: 'RAT',
 };
 
@@ -26,8 +26,8 @@ export const STRIDE = {
     [FOOTPRINT.POLAR_BEAR]: {length: 30, side: 11},
     [FOOTPRINT.ELEPHANT]: {length: 40, side: 14},
     [FOOTPRINT.MAMMOTH]: {length: 44, side: 15},
-    [FOOTPRINT.DOG]: {length: 16, side: 4},
-    [FOOTPRINT.CAT]: {length: 12, side: 3},
+    [FOOTPRINT.WOLF]: {length: 18, side: 4},
+    [FOOTPRINT.RACCOON]: {length: 11, side: 3},
     [FOOTPRINT.RAT]: {length: 9, side: 2.5},
 };
 
@@ -156,15 +156,19 @@ export function drawPrint(ctx, {x, y, angle, type, side}, color, alpha = 1) {
             ctx.globalAlpha = base * 0.45;
             [-7, -3, 1, 5, 8].forEach(ty => line(-12, ty, -20, ty + ty * 0.15, 1.1));
             break;
-        case FOOTPRINT.DOG:
-            // oval pad, 4 oval toes close together, a claw dot in front of each toe
-            blob(-0.5, 0, 2.6, 3);
-            toes(4, 4.6, 1.5, 1.3, 1.1, 1.8);
+        case FOOTPRINT.WOLF:
+            // big oval pad, 4 oval toes close together, a claw dot in front of each toe
+            blob(-0.5, 0, 3, 3.4);
+            toes(4, 5.2, 1.5, 1.5, 1.2, 2);
             break;
-        case FOOTPRINT.CAT:
-            // small and round, 4 toes, no claws
-            blob(-0.3, 0, 2, 2.3);
-            toes(4, 3.8, 1.8, 1);
+        case FOOTPRINT.RACCOON:
+            // little hand: a pad and 5 long thin fingers spread out
+            blob(-0.3, 0, 1.8, 2.1);
+            ctx.globalAlpha = base * 1.1;
+            for (let i = 0; i < 5; i++) {
+                const a = -1 + 2 * i / 4;
+                line(0.8, 0, 0.8 + Math.cos(a) * 4.2, Math.sin(a) * 4.2, 0.9);
+            }
             break;
         case FOOTPRINT.RAT:
             // tiny star of thin toes (4 in front, 5 behind) and a tail drag line every other step

@@ -9,8 +9,11 @@ import {createMissionEnemies, Enemy, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE
 import {getBiteText, getRangeTargetSpots, rangeRowOf, rangeUserCell} from "./range.data";
 import {drawPrint, FOOTPRINT, Footprints, STRIDE} from "./footprints";
 import {playExplosionSound} from "./explosion-sound";
+import {createLightning, drawLightning, drawLightningScorch, LIGHTNING_DAMAGE_SHARE, LIGHTNING_SECOND_DELAY, LIGHTNING_TIME, playThunderSound} from "./lightning";
 import {Critter, CRITTER_KINDS, Critters, drawCritter, drawCritterBar, drawDeadCritter} from "./critters";
 import {ChunkedLayer} from "./map-chunks";
+import {createGifts, drawGift, GIFT, GIFT_HEAL_SHARE, isInGiftZone, rollGift} from "./mystery-gift";
+import {DOOR_APPEAR_TIME, drawExitDoor, drawExitLabel, drawExitPointer, drawTeleport, isInExitDoor, TELEPORT_TIME} from "./exit-door";
 import {playAnimalSound} from "./animal-sounds";
 import {
     BOTTLE,
@@ -21,6 +24,7 @@ import {
     drawDamageBoost,
     drawHealing,
     drawPickupText,
+    dropLoot,
     getBottleAt,
     HEAL_SPEED,
     isInReach,
@@ -47,6 +51,8 @@ const BLOCK_HEALTH = 120;  // wall health: every bullet takes its damage, at 0 t
 export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.8};
 const ZOOM_STORAGE_KEY = 'walk_and_shoot.zoom';
 
+const HUD_TOP = 60;   // px of the screen covered by the top HUD bar
+
 function loadZoom() {
     const saved = Number(window.localStorage?.getItem(ZOOM_STORAGE_KEY));
     return saved >= ZOOM.min && saved <= ZOOM.max ? saved : ZOOM.default;
@@ -64,6 +70,9 @@ function getUserCoordinatesFromPosition({colIndex, rowIndex}, {screenStepX, scre
 }
 
 class Game {
+    // The saved zoom is known before the first level starts: the header zoom label reads it on its first render.
+    zoom = loadZoom();
+
     init({
              onSetIsUserDead,
              onLevelComplete = () => {},
@@ -82,7 +91,7 @@ class Game {
         this.onLevelComplete = onLevelComplete;
         this.onUserDied = onUserDied;
         this.footprints = new Footprints();
-        this.critters = new Critters();   // cats, dogs and rats living on the map
+        this.critters = new Critters();   // raccoons, wolves and rats living on the map
         this.isUserControlBulletDirection = isUserControlBulletDirection;
         this.isBigBulletsImageEnabled = isBigBulletsImageEnabled;
         this.isVisibleAllEnemy = isVisibleAllEnemy;
@@ -206,6 +215,14 @@ class Game {
         };
 
         this.bottles = createBottles(level, this.grid);
+        // Mission exit: reach this door (open once all gangsters are down) to go to the next level.
+        this.exitDoor = level.isMission && level.exitIndex >= 0
+            ? {...this.grid.center(level.exitIndex), width: this.grid.stepX, height: this.grid.stepY}
+            : null;
+        this.teleport = null;           // {at, x, y} while the player is teleporting out
+        // Mystery gifts in blue zones: health, grenades, a mine or a lightning curse.
+        this.gifts = level.isRange ? [] : createGifts(this.grid, this.grid.cellOf(this.user.x, this.user.y),
+            [level.exitIndex, ...(level.healthIds || []), ...(level.damageIds || [])]);
         this.damageBoostUntil = 0;      // in play time (this.elapsed)
         this.carriedHealthBottles = 0;  // health bottles in the bag (HUD)
         // Mission: only the start guns, more are taken from killed gangsters. Classic: every gun.
@@ -214,6 +231,9 @@ class Game {
         this.gunPickup = null;
         this.isHealing = false;
         this.explosions = [];
+        this.lightnings = [];           // strikes of the cursed mystery gift
+        this.pendingStrikes = [];       // second lightning strikes still to come: {at (play time), damage}
+        this.notice = null;             // short HUD message {id, text}, e.g. after a lightning strike
         this.hitMarks = [];             // directions the player was hit from: {angle, at}
         this.soundWaves = [];
         // Explosives: level may set its own supply.
@@ -221,7 +241,7 @@ class Game {
         this.mineCount = level.startMines ?? START_MINES;
         this.grenades = [];
         this.mines = [];
-        // Cats, dogs and rats: more of them on harder levels.
+        // Raccoons, wolves and rats: more of them on harder levels.
         this.critters.reset(level.isMission ? level.levelIndex : 1);
         // Shooting range: a row of targets per enemy kind, no animals walking around.
         this.range = level.isRange ? {
@@ -472,6 +492,19 @@ class Game {
         unit.stepY = unit.y;
     }
 
+    /**
+     * Is the map cell under (x, y) fully on the screen? The screen is cut into the map's grid cells:
+     * only a cell the player sees whole counts (the strip under the top HUD does not).
+     * The screen is wider than tall, so this keeps enemies above and below the screen from seeing the player.
+     */
+    isCellOnScreen(x, y) {
+        if (!this.grid) return this.isOnScreen(x, y, 0);
+        const [cellX, cellY, w, h] = this.grid.rectOf(this.grid.cellOf(x, y));
+        const top = this.camY + HUD_TOP / this.zoom;
+        return cellX >= this.camX && cellX + w <= this.camX + this.viewWidth
+            && cellY >= top && cellY + h <= this.camY + this.viewHeight;
+    }
+
     isOnScreen(x, y, margin = 120) {
         return x > this.camX - margin && x < this.camX + this.viewWidth + margin
             && y > this.camY - margin && y < this.camY + this.viewHeight + margin;
@@ -541,10 +574,14 @@ class Game {
         bottle.takenAt = performance.now();
         if (bottle.type === BOTTLE.DAMAGE) {
             this.damageBoostUntil = this.elapsed + DAMAGE_BOOST_TIME;
+        } else if (bottle.type === BOTTLE.GRENADE) {
+            this.grenadeCount += bottle.count;
+        } else if (bottle.type === BOTTLE.MINE) {
+            this.mineCount += bottle.count;
         } else {
-            this.carriedHealthBottles += 1;
+            this.carriedHealthBottles += bottle.count || 1;
         }
-        this.stats.bottles += 1;
+        if (bottle.type === BOTTLE.HEALTH || bottle.type === BOTTLE.DAMAGE) this.stats.bottles += 1;
         return true;
     }
 
@@ -616,7 +653,7 @@ class Game {
     }
 
     /** Grenades fly and blow up, mines wait for an enemy. */
-    /** An enemy throws a grenade at (toX, toY): it hurts the player, not other enemies. */
+    /** An enemy throws a grenade at (toX, toY): it hurts everyone near the blast, the thrower too. */
     throwEnemyGrenade(enemy, toX, toY) {
         if (!this.inPlay) return;
         this.grenades.push(createGrenade(enemy.x, enemy.y, toX, toY, performance.now(), UNIT_TYPE.UNIT));
@@ -625,7 +662,7 @@ class Game {
     updateExplosives(now) {
         this.grenades = this.grenades.filter(grenade => {
             if (!updateGrenade(grenade, now)) return true;
-            this.explode(grenade.x, grenade.y, GRENADE, 1, grenade.owner);
+            this.explode(grenade.x, grenade.y, GRENADE, 1, grenade.owner, {hurtsAll: true});
             return false;
         });
         this.mines = this.mines.filter(mine => {
@@ -651,7 +688,7 @@ class Game {
         const {x, y} = this.grid.center(spot.index);
         const stats = {spot, firstHitAt: null, hits: 0, damage: 0, sources: new Set()};
         if (spot.isCritter) {
-            // a group of its own, so dogs of a row do not join each other's fights
+            // a group of its own, so wolves of a row do not join each other's fights
             const {colors} = CRITTER_KINDS[spot.kind];
             const critter = new Critter(spot.kind, x, y, {group: `range_${spot.index}`, brave: true, sleeping: false,
                 color: colors[Math.floor(Math.random() * colors.length)]});
@@ -800,9 +837,74 @@ class Game {
         this.shake = {strength, startedAt: now, until: now + 350};
     }
 
+    /**
+     * Lightning on the player: takes half of the current health in two strikes,
+     * the first now and the second LIGHTNING_SECOND_DELAY ms later.
+     */
+    strikeLightning() {
+        const user = this.user;
+        if (!user || user.isDead()) return;
+        const half = Math.max(1, user.health * LIGHTNING_DAMAGE_SHARE / 2);
+        this.lightningHit(half, 'CURSED GIFT · 1/2');
+        this.pendingStrikes.push({at: this.elapsed + LIGHTNING_SECOND_DELAY, damage: half});
+    }
+
+    /** One lightning strike on the player: damage, bolt, scorch, shake and thunder. */
+    lightningHit(damage, label) {
+        const user = this.user;
+        if (!user || user.isDead()) return;
+        this.hurtUser(damage);
+        const strike = createLightning(user.x, user.y, damage);
+        strike.label = label;
+        this.lightnings.push(strike);
+        this.addMapDecal(around(user.x, user.y, 50), ctx => drawLightningScorch(ctx, user.x, user.y));
+        this.shake = {strength: 12, startedAt: performance.now(), until: performance.now() + 450};
+        playThunderSound();
+    }
+
+    /** The player stepped into a blue zone: open the mystery gift. */
+    updateGifts(now) {
+        const user = this.user;
+        if (!user || user.isDead() || this.teleport) return;
+        this.gifts.forEach(gift => {
+            if (isInGiftZone(gift, user.x, user.y)) this.openGift(gift, now);
+        });
+    }
+
+    openGift(gift, now) {
+        const user = this.user;
+        gift.takenAt = now;
+        gift.type = rollGift();
+        if (gift.type === GIFT.HEALTH) {
+            const heal = Math.min(user.maxHealth - user.health, user.maxHealth * GIFT_HEAL_SHARE);
+            user.health += heal;
+            gift.text = `+${Math.round(heal)} HP`;
+        } else if (gift.type === GIFT.GRENADES) {
+            const count = 1 + Math.floor(Math.random() * 2);
+            this.grenadeCount += count;
+            gift.text = `+${count} GRENADE${count > 1 ? 'S' : ''}`;
+        } else if (gift.type === GIFT.MINE) {
+            this.mineCount += 1;
+            gift.text = '+1 MINE';
+        } else {
+            gift.text = '⚡ CURSED!';
+            this.strikeLightning();
+        }
+    }
+
+    /** Second strikes whose time has come (play time: a pause holds them). */
+    updatePendingStrikes() {
+        this.pendingStrikes = this.pendingStrikes.filter(strike => {
+            if (this.elapsed < strike.at) return true;
+            this.lightningHit(strike.damage, 'CURSED GIFT · 2/2');
+            return false;
+        });
+    }
+
     /** All damage to the player goes here: it also breaks a running health bottle. */
     /** The player takes damage. from: {x, y} of the attacker, to mark the direction of the hit. */
     hurtUser(amount, from = null) {
+        if (this.teleport) return;   // already leaving through the exit door
         if (!this.range?.god) this.user.health -= amount;
         this.isHealing = false;
         if (!from) return;
@@ -836,7 +938,7 @@ class Game {
      * leaves a scorch mark and is heard by enemies around.
      */
     explode(x, y, {radius, damage, damageSteps = null, soundDistance = 800, selfDamage = 0, label = null,
-                blockRadius = 0, blockDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER) {
+                blockRadius = 0, blockDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER, {hurtsAll = false} = {}) {
         // Damage at a distance: fixed steps when given, else full in the middle and half at the edge.
         const damageAt = distance => {
             if (damageSteps) {
@@ -860,13 +962,21 @@ class Game {
         this.critters.explode(x, y, radius, distance => damageAt(distance) * multiplier,
             ownerType === UNIT_TYPE.USER ? this.user : null,
             ownerType === UNIT_TYPE.USER ? (critter, hit) => this.onEnemyDamaged(critter, hit, label || 'Explosion') : null);
-        // Enemy rockets hurt the player, player rockets hurt enemies.
+        // Enemy rockets hurt the player, player rockets hurt enemies; grenades (hurtsAll) hurt both.
         if (ownerType === UNIT_TYPE.UNIT) {
             this.critters.onNoise(x, y, soundDistance);
             const distance = Math.hypot(this.user.x - x, this.user.y - y);
-            if (distance <= radius) {
+            if (distance <= radius && !this.user.isDead()) {
                 this.hurtUser(damageAt(distance), {x, y});
             }
+            if (!hurtsAll) return;
+            this.enemies.forEach(enemy => {
+                const distance = Math.hypot(enemy.x - x, enemy.y - y);
+                if (enemy.isDead() || distance > radius) return;
+                enemy.health -= damageAt(distance);
+                enemy.onHit?.();
+                if (enemy.isDead()) enemy.killedByCritter = true;   // blown up by an enemy grenade: not the player's kill
+            });
             return;
         }
         this.enemies.forEach(enemy => {
@@ -911,6 +1021,8 @@ class Game {
         this.flyBullets.forEach(bullet => bullet.move());
         this.flyBullets = this.flyBullets.filter(bullet => !bullet.isDead);
         this.updateExplosives(now);
+        this.updatePendingStrikes();
+        this.updateGifts(now);
 
         this.enemies.forEach(enemy => {
             if (enemy.frozenUntil > now) return;   // frozen by plasma: no moving, turning or shooting
@@ -930,6 +1042,7 @@ class Game {
             this.bodies.push({x: enemy.x, y: enemy.y});
             if (enemy.isAnimal) playAnimalSound('die', enemy.sprite, enemy.x, enemy.y);
             if (this.level.isMission) this.dropGun(enemy);
+            if (!enemy.isAnimal && !this.range) this.bottles.push(...dropLoot(enemy));   // bottle, grenades, mine
             if (this.range) this.recordRangeKill(enemy, now);
             if (enemy.killedByCritter) return;   // bitten to death: not the player's kill
             this.stats.kills += 1;
@@ -938,7 +1051,7 @@ class Game {
         // Delete dead enemies from array
         this.enemies = this.enemies.filter(enemy => !enemy.isDead() && !enemy.hasLeft);   // dead or walked off the map
 
-        // Cats, dogs, rats
+        // Raccoons, wolves, rats
         this.critters.update(now);
         this.critters.takeDead().forEach(critter => {
             this.addMapDecal(around(critter.x, critter.y, critter.radius * 3 + 20), ctx => drawDeadCritter(ctx, critter));
@@ -969,7 +1082,10 @@ class Game {
                 drawBlockDamage(this.ctx, rect, Math.min(1, hits / BLOCK_HEALTH), index);
             }
         });
+        this.updateExitDoor(now);
+        if (this.exitDoor?.appearedAt) drawExitDoor(this.ctx, this.exitDoor, now, this.getDoorAppear(now));
         drawBottles(this.ctx, this.bottles, this.user, now);
+        this.gifts.forEach(gift => drawGift(this.ctx, gift, now));
         this.mines.forEach(mine => drawMine(this.ctx, mine, now));
         this.droppedGuns.forEach(gun =>
             drawDroppedGun(this.ctx, gun.weapon, gun.x, gun.y, gun.angle, isInReach(gun, this.user), now));
@@ -1017,6 +1133,14 @@ class Game {
                 this.renderHiddenArea([...visibleEnemies, ...visibleCritters]);
                 drawHearingArea(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, HEAR_STEPS_DISTANCE);
             }
+            if (this.exitDoor?.appearedAt) {
+                const door = this.exitDoor;
+                drawExitLabel(this.ctx, door, this.level.levelIndex + 1 >= this.level.levelCount, now,
+                    this.getDoorAppear(now));
+                if (!this.isOnScreen(door.x, door.y) && !this.teleport) {
+                    drawExitPointer(this.ctx, this.user.x, this.user.y, door, now);
+                }
+            }
             this.hitMarks = this.hitMarks.filter(mark => now - mark.at < HIT_MARK_TIME);
             drawHitMarks(this.ctx, this.user.x, this.user.y, this.user.angle, VIEW_ANGLE, this.hitMarks,
                 HIT_MARK_TIME, now);
@@ -1028,12 +1152,15 @@ class Game {
 
         this.explosions = this.explosions.filter(boom => now - boom.startedAt < BLAST_TIME);
         this.explosions.forEach(boom => drawBlast(this.ctx, boom, now));
+        this.lightnings = this.lightnings.filter(strike => now - strike.startedAt < LIGHTNING_TIME);
+        const view = {x: this.camX, y: this.camY, width: this.viewWidth, height: this.viewHeight};
+        this.lightnings.forEach(strike => drawLightning(this.ctx, strike, now, view, this.user));
 
         if (this.range) this.drawRangeLabels(this.ctx);
 
         // Bars on top of everything so they are never covered.
         visibleEnemies.forEach(enemy => enemy.renderBars(this.ctx));
-        // Cats, dogs, rats: always on the shooting range, in levels only once shot.
+        // Raccoons, wolves, rats: always on the shooting range, in levels only once shot.
         visibleCritters
             .filter(critter => this.range || critter.isShot)
             .forEach(critter => drawCritterBar(this.ctx, critter));
@@ -1045,12 +1172,48 @@ class Game {
             this.user.shootAuto(performance.now());
         }
 
+        if (this.teleport) {
+            // standing still in the door while the flash grows
+            this.user.x = this.teleport.x;
+            this.user.y = this.teleport.y;
+            const t = (now - this.teleport.at) / TELEPORT_TIME;
+            drawTeleport(this.ctx, this.user.x, this.user.y, Math.min(1, t));
+            if (t >= 1) this.completeLevel();
+            return;
+        }
         this.user.move();
         if (this.range) this.updateRange(now);
 
-        if (this.level.isMission && !this.user.isDead() && !this.enemies.some(enemy => enemy.isTarget)) {
-            this.completeLevel();
+        if (this.level.isMission && !this.user.isDead() && this.isExitOpen()) {
+            if (!this.exitDoor) {
+                this.completeLevel();
+            } else if (this.exitDoor.appearedAt && isInExitDoor(this.exitDoor, this.user.x, this.user.y)) {
+                this.teleport = {at: now, x: this.exitDoor.x, y: this.exitDoor.y};
+            }
         }
+    }
+
+    getTargetsLeft() {
+        return this.enemies.filter(enemy => enemy.isTarget).length;
+    }
+
+    /** The exit door shows up when the last gangster is killed. */
+    updateExitDoor(now) {
+        const door = this.exitDoor;
+        if (!door || door.appearedAt || !this.isExitOpen()) return;
+        door.appearedAt = now;
+        const isLast = this.level.levelIndex + 1 >= this.level.levelCount;
+        this.notice = {id: now, icon: '🚪', text: `All gangsters down: the ${isLast ? 'MISSION EXIT' : 'NEXT LEVEL'} door is open!`};
+    }
+
+    /** 0..1 while the exit door is showing up, then 1. */
+    getDoorAppear(now) {
+        return Math.min(1, (now - this.exitDoor.appearedAt) / DOOR_APPEAR_TIME);
+    }
+
+    /** The mission exit opens when every gangster is down. */
+    isExitOpen() {
+        return this.getTargetsLeft() === 0;
     }
 
     clearCanvas(ctx) {

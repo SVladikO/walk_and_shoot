@@ -88,7 +88,7 @@ export default class Bullet {
             })
         }
 
-        // Cats, dogs and rats are hit by anybody's bullets.
+        // Raccoons, wolves and rats are hit by anybody's bullets.
         const critter = !this.isDead && game.critters
             && game.critters.hitByBullet(this.lastX, this.lastY, this.damage, this.getShooter(),
                 {x: this.startX, y: this.startY});

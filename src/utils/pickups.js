@@ -4,6 +4,8 @@
  *            health refills over time, HEAL_SPEED of max health per second.
  *            Any damage while healing stops the effect.
  *   DAMAGE - drunk at once: your guns deal x2 damage for DAMAGE_BOOST_TIME.
+ * Loot of a killed gangster lies around the body the same way (dropLoot):
+ *   a health bottle (sometimes), his grenades left, a mine (sometimes).
  */
 import {FONT_FAMILY} from './theme';
 
@@ -13,7 +15,15 @@ const CLICK_RADIUS = 26;           // px - clickable area around the bottle
 export const BOTTLE = {
     HEALTH: 'HEALTH',
     DAMAGE: 'DAMAGE',
+    GRENADE: 'GRENADE',   // loot: count grenades
+    MINE: 'MINE',         // loot: count mines
 };
+
+// What a killed gangster leaves (besides his gun)
+const LOOT_HEALTH_CHANCE = 0.35;
+const LOOT_MINE_CHANCE = 0.25;
+// spots around the body (the gun lies at +18, +10)
+const LOOT_SPOTS = [[-30, -14], [-26, 24], [6, -34]];
 
 export const DAMAGE_BOOST = 2;            // damage multiplier
 export const DAMAGE_BOOST_TIME = 20000;   // ms of play time
@@ -22,7 +32,33 @@ export const HEAL_SPEED = 0.4;            // share of max health per second: 20%
 const LOOK = {
     [BOTTLE.HEALTH]: {liquid: '#e0332b', text: '+1 HEALTH BOTTLE', textColor: '#7ad36b', label: 'cross'},
     [BOTTLE.DAMAGE]: {liquid: '#f39a1e', text: 'DAMAGE x2', textColor: '#f39a1e', label: 'bolt'},
+    [BOTTLE.GRENADE]: {textColor: '#f6e9cf'},
+    [BOTTLE.MINE]: {textColor: '#f6e9cf'},
 };
+
+/** Floating text after taking a pickup: "+2 GRENADES", "+1 MINE"... */
+export function pickupText({type, count = 1}) {
+    if (type === BOTTLE.GRENADE) return `+${count} GRENADE${count > 1 ? 'S' : ''}`;
+    if (type === BOTTLE.MINE) return `+${count} MINE${count > 1 ? 'S' : ''}`;
+    return LOOK[type].text;
+}
+
+/**
+ * Things a killed gangster leaves around his body: a health bottle (sometimes), the grenades
+ * he did not throw, a mine (sometimes). Returns pickups for the bottles list.
+ */
+export function dropLoot(enemy) {
+    const loot = [];
+    if (Math.random() < LOOT_HEALTH_CHANCE) loot.push({type: BOTTLE.HEALTH, count: 1});
+    if (enemy.grenadeCount > 0) loot.push({type: BOTTLE.GRENADE, count: enemy.grenadeCount});
+    if (Math.random() < LOOT_MINE_CHANCE) loot.push({type: BOTTLE.MINE, count: 1});
+    return loot.map((item, i) => ({
+        ...item,
+        x: enemy.x + LOOT_SPOTS[i][0],
+        y: enemy.y + LOOT_SPOTS[i][1],
+        taken: false,
+    }));
+}
 
 const OUTLINE = '#2a1a12';
 
@@ -48,7 +84,8 @@ export function drawBottles(ctx, bottles, user, now) {
         if (!bottle.taken) {
             drawBottle(ctx, bottle, now, isInReach(bottle, user));
         } else if (now - bottle.takenAt < 900) {
-            drawPickupText(ctx, user.x, user.y - 70, (now - bottle.takenAt) / 900, LOOK[bottle.type]);
+            drawPickupText(ctx, user.x, user.y - 70, (now - bottle.takenAt) / 900,
+                {text: pickupText(bottle), textColor: LOOK[bottle.type].textColor});
         }
     });
 }
@@ -100,11 +137,16 @@ export function drawHealing(ctx, user, now) {
     ctx.restore();
 }
 
-function drawBottle(ctx, {x, y, type}, now, inReach) {
+function drawBottle(ctx, {x, y, type, count}, now, inReach) {
     const look = LOOK[type];
     const bob = Math.sin(now / 300 + x) * 2;
     ctx.save();
     ctx.translate(x, y);
+    if (type === BOTTLE.GRENADE || type === BOTTLE.MINE) {
+        drawLootItem(ctx, type, count, now, inReach, bob);
+        ctx.restore();
+        return;
+    }
 
     // shadow
     ctx.beginPath();
@@ -184,4 +226,76 @@ function drawBottle(ctx, {x, y, type}, now, inReach) {
     ctx.stroke();
 
     ctx.restore();
+}
+
+/** A grenade or a mine lying on the ground as loot (origin at its spot), with "x2" when more than one. */
+function drawLootItem(ctx, type, count, now, inReach, bob) {
+    ctx.beginPath();
+    ctx.ellipse(2, 12, 12, 4.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(90, 40, 10, 0.3)';
+    ctx.fill();
+
+    if (inReach) {
+        const pulse = 0.5 + Math.sin(now / 200) * 0.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 19 + pulse * 3, 7.5 + pulse, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = `rgba(255, 246, 220, ${0.5 + pulse * 0.4})`;
+        ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(0, bob);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = OUTLINE;
+    if (type === BOTTLE.GRENADE) {
+        // olive body with grooves, grey fuse cap and the ring
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 7.5, 9, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#4f5d2f';
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-7.5, 2);
+        ctx.lineTo(7.5, 2);
+        ctx.moveTo(0, -7);
+        ctx.lineTo(0, 11);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(42, 26, 18, 0.6)';
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = OUTLINE;
+        ctx.fillStyle = '#9a9a8c';
+        ctx.fillRect(-3.5, -11, 7, 4.5);
+        ctx.strokeRect(-3.5, -11, 7, 4.5);
+        ctx.beginPath();
+        ctx.arc(6, -10, 3, 0, Math.PI * 2);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+    } else {
+        // flat disc with a pressure plate
+        ctx.beginPath();
+        ctx.ellipse(0, 3, 12, 7, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#5b5f4a';
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, 1.5, 5, 3, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#8b8f78';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+    }
+    ctx.restore();
+
+    if (count > 1) {
+        ctx.font = `bold 13px ${FONT_FAMILY}`;
+        ctx.textAlign = 'left';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = OUTLINE;
+        ctx.strokeText(`x${count}`, 9, -8 + bob);
+        ctx.fillStyle = '#f6e9cf';
+        ctx.fillText(`x${count}`, 9, -8 + bob);
+    }
 }
