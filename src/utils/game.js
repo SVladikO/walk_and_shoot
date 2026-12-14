@@ -7,11 +7,18 @@ import {getWeaponByType, weapon_gun4, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
 import {createMissionEnemies, Enemy, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
-import {getBiteText, getRangeTargetSpots, rangeRowOf, rangeUserCell} from "./range.data";
+import {
+    getBiteText,
+    getRangeMineSpots,
+    getRangeTargetSpots,
+    RANGE_MINE_RESPAWN_TIME,
+    rangeRowOf,
+    rangeUserCell,
+} from "./range.data";
 import {drawPrint, FOOTPRINT, Footprints, STRIDE} from "./footprints";
 import {playExplosionSound} from "./explosion-sound";
 import {createLightning, drawLightning, drawLightningScorch, LIGHTNING_DAMAGE_SHARE, LIGHTNING_SECOND_DELAY, LIGHTNING_TIME, playThunderSound,
-    ARC_TIME, createArc, drawArc, drawShockBurst, drawShocked, playZapSound} from "./lightning";
+    ARC_TIME, createArc, drawArc, createShockBlast, drawShockBlast, SHOCK_BLAST_TIME, drawShocked, playZapSound} from "./lightning";
 import {Critter, CRITTER_KINDS, Critters, drawCritter, drawCritterBar, drawDeadCritter} from "./critters";
 import {ChunkedLayer} from "./map-chunks";
 import {DamageNumbers} from "./damage-numbers";
@@ -38,12 +45,11 @@ import {
 import {
     createGrenade,
     createMine,
+    grenadeConfig,
     drawGrenade,
     drawMine,
-    GRENADE,
     isMineTriggered,
     MINE,
-    SHOCK_GRENADE,
     SHOCK_MINE,
     START_GRENADES,
     START_MINES,
@@ -259,7 +265,7 @@ class Game {
         this.grenades = [];
         this.mines = [];
         this.arcs = [];                 // lightning arcs of shock grenades / mines
-        this.shockBursts = [];          // {x, y, radius, at}
+        this.shockBursts = [];          // electric explosions, see createShockBlast()
         // Raccoons, wolves and rats: more of them on harder levels.
         this.critters.reset(level.isMission ? level.levelIndex : 1);
         // Shooting range: a row of targets per enemy kind, no animals walking around.
@@ -677,17 +683,17 @@ class Game {
         this.isHealing = true;
     }
 
-    /** Throw a grenade to the mouse (key G). */
+    /** Throw a grenade to the mouse (key E). */
     throwGrenade() {
         const user = this.user;
-        if (!this.inPlay || !user || user.isDead() || this.grenadeCount <= 0) {
+        if (!this.inPlay || !user || user.isDead() || (this.grenadeCount <= 0 && !this.range)) {
             return;
         }
-        this.grenadeCount -= 1;
+        if (!this.range) this.grenadeCount -= 1;   // endless on the shooting range
         this.grenades.push(createGrenade(user.x, user.y, this.mousePositionX, this.mousePositionY, performance.now(), UNIT_TYPE.USER));
     }
 
-    /** Put a mine under the player (key F). */
+    /** Put a mine under the player (key X). */
     placeMine() {
         const user = this.user;
         if (!this.inPlay || !user || user.isDead() || this.mineCount <= 0) {
@@ -697,11 +703,11 @@ class Game {
         this.mines.push(createMine(user.x, user.y, performance.now(), UNIT_TYPE.USER));
     }
 
-    /** Throw a shock grenade to the mouse (key Q). */
+    /** Throw a shock grenade to the mouse (key R). */
     throwShockGrenade() {
         const user = this.user;
-        if (!this.inPlay || !user || user.isDead() || this.shockGrenadeCount <= 0) return;
-        this.shockGrenadeCount -= 1;
+        if (!this.inPlay || !user || user.isDead() || (this.shockGrenadeCount <= 0 && !this.range)) return;
+        if (!this.range) this.shockGrenadeCount -= 1;   // endless on the shooting range
         this.grenades.push(createGrenade(user.x, user.y, this.mousePositionX, this.mousePositionY, performance.now(),
             UNIT_TYPE.USER, true));
     }
@@ -735,19 +741,23 @@ class Game {
     updateExplosives(now) {
         this.grenades = this.grenades.filter(grenade => {
             if (!updateGrenade(grenade, now)) return true;
+            // a powerful one (5%) has wider rings and a louder bang; 5% sound annoying
+            const config = grenadeConfig(grenade);
             if (grenade.shock) {
-                this.shock(grenade.x, grenade.y, SHOCK_GRENADE, grenade.owner, now);
+                this.shock(grenade.x, grenade.y, config, grenade.owner, now);
             } else {
-                this.explode(grenade.x, grenade.y, GRENADE, 1, grenade.owner, {hurtsAll: true});
+                this.explode(grenade.x, grenade.y, config, 1, grenade.owner, {hurtsAll: true});
             }
             return false;
         });
         this.mines = this.mines.filter(mine => {
             // the player's mines wait for enemies and animals; an enemy's for the player and animals
-            const walkers = mine.owner === UNIT_TYPE.UNIT
-                ? [this.user, ...this.enemies.filter(enemy => enemy.isAnimal)]
+            const walkers = mine.owner === UNIT_TYPE.UNIT || mine.demo
+                ? [this.user, ...this.enemies.filter(enemy => enemy.isAnimal || mine.demo)]
                 : this.enemies;
             if (!isMineTriggered(mine, walkers, now)) return true;
+            // range: a demo mine comes back on its spot
+            if (mine.demo) this.range?.mineRespawns.push({spot: mine.demo, at: now + RANGE_MINE_RESPAWN_TIME});
             if (mine.shock) {
                 this.shock(mine.x, mine.y, SHOCK_MINE, mine.owner, now);
             } else if (mine.owner === UNIT_TYPE.UNIT) {
@@ -803,6 +813,19 @@ class Game {
         this.enemies = [];
         this.critters.list = [];
         getRangeTargetSpots().forEach(spot => this.spawnRangeTarget(spot));
+        this.range.mineRespawns = [];
+        this.mines = this.mines.filter(mine => !mine.demo);
+        getRangeMineSpots().forEach(spot => this.spawnRangeMine(spot));
+    }
+
+    /** Shooting range: a demo mine, armed at once. Anybody sets it off, the player too. */
+    spawnRangeMine(spot) {
+        const {x, y} = this.grid.center(spot.index);
+        const config = spot.shock ? SHOCK_MINE : MINE;
+        const mine = createMine(x, y, performance.now() - config.armTime, spot.enemy ? UNIT_TYPE.UNIT : UNIT_TYPE.USER,
+            spot.shock);
+        mine.demo = spot;
+        this.mines.push(mine);
     }
 
     /** Shooting range: put the player in the lane in front of a row (index in RANGE_TARGETS). */
@@ -861,7 +884,34 @@ class Game {
                 }
                 this.drawSampleTrail(ctx, footprint, x, y + (bite ? 40 : 26));
             });
+        this.drawRangeMineLabels(ctx);
         ctx.restore();
+    }
+
+    /** Shooting range: the mine row's title, and each demo mine's name above it. */
+    drawRangeMineLabels(ctx) {
+        const spots = getRangeMineSpots();
+        const first = this.grid.center(spots[0].index);
+        if (!this.isOnScreen(first.x, first.y, 600)) return;
+        ctx.textAlign = 'right';
+        ctx.font = "bold 18px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+        ctx.strokeStyle = 'rgba(246, 233, 207, 0.9)';
+        ctx.strokeText('MINES', first.x - 50, first.y - 8);
+        ctx.fillStyle = '#5a2e12';
+        ctx.fillText('MINES', first.x - 50, first.y - 8);
+        ctx.font = "bold 13px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+        ctx.strokeText('STEP ON ONE', first.x - 50, first.y + 9);
+        ctx.fillStyle = '#3d5a2a';
+        ctx.fillText('STEP ON ONE', first.x - 50, first.y + 9);
+        ctx.textAlign = 'center';
+        spots.forEach(spot => {
+            const {x, y} = this.grid.center(spot.index);
+            const text = spot.label.toUpperCase();
+            ctx.font = "bold 15px 'Bebas Neue', 'Oswald', Impact, sans-serif";
+            ctx.strokeText(text, x, y - 30);
+            ctx.fillStyle = spot.enemy ? '#b3261e' : spot.shock ? '#2f5fae' : '#5a2e12';
+            ctx.fillText(text, x, y - 30);
+        });
     }
 
     /** Shooting range: a short trail of the row's footprints under its label, walking right. */
@@ -904,11 +954,14 @@ class Game {
         const range = this.range;
         if (range.infiniteAmmo && !this.user.isDead()) {
             if (this.user.bulletAmount <= 0) this.user.bulletAmount = this.user.weapon.reloadBulletAmount;
-            this.grenadeCount = Math.max(this.grenadeCount, 99);
             this.mineCount = Math.max(this.mineCount, 99);
-            this.shockGrenadeCount = Math.max(this.shockGrenadeCount, 99);
             this.shockMineCount = Math.max(this.shockMineCount, 99);
         }
+        range.mineRespawns = range.mineRespawns.filter(({spot, at}) => {
+            if (now < at) return true;
+            this.spawnRangeMine(spot);
+            return false;
+        });
         if (!range.autoRespawn) return;
         range.respawns = range.respawns.filter(({spot, at}) => {
             if (now < at) return true;
@@ -1036,7 +1089,7 @@ class Game {
      * leaves a scorch mark and is heard by enemies around.
      */
     explode(x, y, {radius, damage, damageSteps = null, soundDistance = 800, selfDamage = 0, label = null,
-                blockRadius = 0, blockDamage = 0}, multiplier = 1, ownerType = UNIT_TYPE.USER, {hurtsAll = false} = {}) {
+                blockRadius = 0, blockDamage = 0, loud = 1, oddSound = false}, multiplier = 1, ownerType = UNIT_TYPE.USER, {hurtsAll = false} = {}) {
         // Damage at a distance: fixed steps when given, else full in the middle and half at the edge.
         const damageAt = distance => {
             if (damageSteps) {
@@ -1046,7 +1099,7 @@ class Game {
             return damage * (1 - 0.5 * distance / radius);
         };
         this.explosions.push(createBlast(x, y, radius));
-        playExplosionSound(x, y, Math.max(radius, 45));
+        playExplosionSound(x, y, Math.max(radius, 45), {loud, oddSound});
         this.shakeCamera(x, y);
         this.blastBlocks(x, y, blockRadius, blockDamage);
         this.addMapDecal(around(x, y, radius * 1.5), ctx => drawScorch(ctx, x, y, radius));
@@ -1095,11 +1148,12 @@ class Game {
      * the player, gangsters, animals, critters - hurting them by distance, and enemies stand stunned for a moment.
      * Walls are not damaged. The player takes `selfDamage` of it from his own shock explosives.
      */
-    shock(x, y, {radius, damageSteps, stunTime, soundDistance, selfDamage = 1, label}, ownerType, now) {
+    shock(x, y, {radius, damageSteps, stunTime, soundDistance, selfDamage = 1, label, loud = 1, oddSound = false},
+          ownerType, now) {
         const damageAt = distance => (damageSteps.find(([r]) => distance <= r) || [0, 0])[1];
         const byUser = ownerType === UNIT_TYPE.USER;
-        this.shockBursts.push({x, y, radius, at: now});
-        playZapSound(x, y);
+        this.shockBursts.push(createShockBlast(x, y, radius));
+        playZapSound(x, y, {loud, oddSound});
         this.shakeCamera(x, y);
         this.addMapDecal(around(x, y, 50), ctx => drawLightningScorch(ctx, x, y));
         const arcTo = (tx, ty) => this.arcs.push(createArc(x, y, tx, ty));
@@ -1285,8 +1339,8 @@ class Game {
         }
         this.flyBullets.forEach(bullet => bullet.render());
         this.grenades.forEach(grenade => drawGrenade(this.ctx, grenade, now));
-        this.shockBursts = this.shockBursts.filter(burst => now - burst.at < 700);
-        this.shockBursts.forEach(burst => drawShockBurst(this.ctx, burst.x, burst.y, burst.radius, (now - burst.at) / 700));
+        this.shockBursts = this.shockBursts.filter(blast => now - blast.startedAt < SHOCK_BLAST_TIME);
+        this.shockBursts.forEach(blast => drawShockBlast(this.ctx, blast, now));
         this.arcs = this.arcs.filter(arc => now - arc.startedAt < ARC_TIME);
         this.arcs.forEach(arc => drawArc(this.ctx, arc, now));
         this.pickupEffects = this.pickupEffects.filter(effect => now - effect.at < PICKUP_EFFECT_TIME);
@@ -1432,17 +1486,15 @@ class Game {
             if (e.key === ' ') {
                 self.user.reloadGun();        // reload weapon
             }
-            if (e.code === 'KeyG') {
-                self.throwGrenade();
-            } else if (e.code === 'KeyF') {
-                self.placeMine();
-            } else if (e.code === 'KeyQ') {
-                self.throwShockGrenade();
-            } else if (e.code === 'KeyC') {
-                self.placeShockMine();
-            } else if (e.code === 'KeyE') {
-                self.drinkHealthBottle();     // same as the bottle button in the HUD
-            }
+            // Physical keys (e.code): the same on any keyboard layout.
+            const action = {
+                KeyE: () => self.throwGrenade(),
+                KeyR: () => self.throwShockGrenade(),
+                KeyX: () => self.placeMine(),
+                KeyC: () => self.placeShockMine(),
+                KeyQ: () => self.drinkHealthBottle(),   // same as the bottle button in the HUD
+            }[e.code];
+            action?.();
             const weapon = e.key === '0' ? WEAPONS[9] : WEAPONS[Number(e.key) - 1];
             if (weapon) {
                 self.setUserWeapon(weapon);   // switch gun with 1-3

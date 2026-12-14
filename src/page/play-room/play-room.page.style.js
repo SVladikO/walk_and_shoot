@@ -368,7 +368,7 @@ export const ZoomPanel = styled.div`
 `;
 
 const bannerFade = keyframes`
-    0% { opacity: 0; transform: translate(-50%, -12px); }
+    0% { opacity: 0; transform: translate(-50%, 12px); }
     10% { opacity: 1; transform: translate(-50%, 0); }
     80% { opacity: 1; }
     100% { opacity: 0; visibility: hidden; }
@@ -401,13 +401,13 @@ export const GameNotice = styled.div`
     animation: ${noticeFade} 4s ease forwards;
 `;
 
-/** Level name and brief, shown for a few seconds when a mission level starts. */
+/** Level name and brief, shown for a few seconds when a mission level starts: bottom center, over the guns. */
 export const LevelBanner = styled.div`
     ${displayFont};
     position: absolute;
-    top: 90px;
+    bottom: 30px;
     left: 50%;
-    z-index: 1;
+    z-index: 2;
     max-width: min(560px, calc(100vw - 40px));
     padding: 12px 28px 14px;
     text-align: center;

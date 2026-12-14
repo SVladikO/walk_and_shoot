@@ -92,7 +92,7 @@ const shockTitle = (config, what) => `${config.label}: ${what} Lightning hits ev
     + ` ${config.radius} px: ` + config.damageSteps.map(([px, damage]) => `${damage} within ${px} px`).join(', ')
     + `. Enemies stand stunned for ${config.stunTime / 1000} s. Walls are not hurt.`
     + ` You take ${config.selfDamage * 100}% if you are caught in it.`;
-const SHOCK_GRENADE_TITLE = shockTitle(SHOCK_GRENADE, 'press Q to throw one at the mouse.');
+const SHOCK_GRENADE_TITLE = shockTitle(SHOCK_GRENADE, 'press R to throw one at the mouse.');
 const SHOCK_MINE_TITLE = shockTitle(SHOCK_MINE, 'press C to put one under you. It goes off when an enemy steps on it.');
 
 /** The level to play, classic or mission, as game.start() expects it. */
@@ -268,9 +268,9 @@ function useUserStats() {
                     isHealing: !!game.isHealing,
                     boostSeconds: Math.ceil(game.getDamageBoostLeft() / 1000),
                     ownedGuns: [...(game.ownedWeapons || [])].join(','),
-                    grenades: game.grenadeCount || 0,
+                    grenades: game.range ? '∞' : game.grenadeCount || 0,   // endless on the shooting range
                     mines: game.mineCount || 0,
-                    shockGrenades: game.shockGrenadeCount || 0,
+                    shockGrenades: game.range ? '∞' : game.shockGrenadeCount || 0,
                     shockMines: game.shockMineCount || 0,
                 };
                 const changed = Object.keys(next).some(key => next[key] !== prev[key]);
@@ -400,25 +400,25 @@ const Header = ({level, controlsDisabled}) => {
                     title={isHealing
                         ? 'Healing... any damage stops it'
                         : healthBottles > 0
-                            ? 'Drink a health bottle (E): health refills in a few seconds'
+                            ? 'Drink a health bottle (Q): health refills in a few seconds'
                             : 'No health bottles. Find them on the map'}
                 >
                     <BottleIcon/>
                     <span>×{healthBottles}</span>
                 </HudBottleButton>
                 <ExplosiveColumn>
-                    <ExplosiveCounter $empty={!grenades} title="Grenades: press G to throw one at the mouse">
+                    <ExplosiveCounter $empty={!grenades} title="Grenades: press E to throw one at the mouse">
                         <GrenadeIcon/>
                         <span>×{grenades}</span>
-                        <kbd>G</kbd>
+                        <kbd>E</kbd>
                     </ExplosiveCounter>
                     <ExplosiveDamage title={GRENADE_DAMAGE_TITLE}>{GRENADE_DAMAGE_LABEL}</ExplosiveDamage>
                 </ExplosiveColumn>
                 <ExplosiveColumn>
-                    <ExplosiveCounter $empty={!mines} title="Mines: press F to put one under you. It goes off when an enemy steps on it">
+                    <ExplosiveCounter $empty={!mines} title="Mines: press X to put one under you. It goes off when an enemy steps on it">
                         <MineIcon/>
                         <span>×{mines}</span>
-                        <kbd>F</kbd>
+                        <kbd>X</kbd>
                     </ExplosiveCounter>
                     <ExplosiveDamage title={MINE_DAMAGE_TITLE}>{MINE_DAMAGE_LABEL}</ExplosiveDamage>
                 </ExplosiveColumn>
@@ -426,7 +426,7 @@ const Header = ({level, controlsDisabled}) => {
                     <ExplosiveCounter $empty={!shockGrenades} title={SHOCK_GRENADE_TITLE}>
                         <ShockGrenadeIcon/>
                         <span>×{shockGrenades}</span>
-                        <kbd>Q</kbd>
+                        <kbd>R</kbd>
                     </ExplosiveCounter>
                     <ExplosiveDamage title={SHOCK_GRENADE_TITLE}>{shockLabel(SHOCK_GRENADE)}</ExplosiveDamage>
                 </ExplosiveColumn>
@@ -505,7 +505,7 @@ const keepFocus = e => e.preventDefault();
 const RANGE_TOGGLES = [
     {key: 'fightBack', label: 'Targets move and shoot'},
     {key: 'god', label: 'God mode (no damage)'},
-    {key: 'infiniteAmmo', label: 'Endless ammo, grenades, mines'},
+    {key: 'infiniteAmmo', label: 'Endless ammo and mines'},
     {key: 'autoRespawn', label: 'Killed targets come back'},
 ];
 
