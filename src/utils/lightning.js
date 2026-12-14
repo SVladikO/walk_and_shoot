@@ -9,7 +9,7 @@
 import {game} from './game';
 import {getAudio, noise, tone} from './animal-sounds';
 import {playAnnoyingSound} from './explosion-sound';
-import {pickZapSound} from './zap-sounds';
+import {ZAP_SOUNDS, ZAP_SOUND_VARIANT} from './zap-sounds';
 
 export const LIGHTNING_DAMAGE_SHARE = 0.5;   // of the player's current health
 export const LIGHTNING_TIME = 1400;          // ms the strike stays on screen (text included)
@@ -396,9 +396,10 @@ export function drawShocked(ctx, x, y, size, now) {
 }
 
 /**
- * Electric explosion sound (one of ZAP_SOUNDS, see zap-sounds.js), quieter with distance from the player.
+ * Electric explosion sound, quieter with distance from the player. soundVariant: index in ZAP_SOUNDS (zap-sounds.js),
+ * a shock grenade's own; none (a shock mine) - ZAP_SOUND_VARIANT, or sound 0 in 'cycle' mode.
  */
-export function playZapSound(x, y, {loud = 1, oddSound = false} = {}) {
+export function playZapSound(x, y, {loud = 1, oddSound = false, soundVariant = null} = {}) {
     const level = game.shootVolume ?? 0;
     if (level <= 0) return;
     const ctx = getAudio();
@@ -415,5 +416,5 @@ export function playZapSound(x, y, {loud = 1, oddSound = false} = {}) {
         playAnnoyingSound(ctx, out, t);
         return;
     }
-    pickZapSound().play(ctx, out, t);   // pick one of the 10 in zap-sounds.js
+    (ZAP_SOUNDS[soundVariant] ?? ZAP_SOUNDS[ZAP_SOUND_VARIANT] ?? ZAP_SOUNDS[0]).play(ctx, out, t);
 }

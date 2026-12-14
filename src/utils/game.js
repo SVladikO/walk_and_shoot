@@ -1089,7 +1089,7 @@ class Game {
      * leaves a scorch mark and is heard by enemies around.
      */
     explode(x, y, {radius, damage, damageSteps = null, soundDistance = 800, selfDamage = 0, label = null,
-                blockRadius = 0, blockDamage = 0, loud = 1, oddSound = false}, multiplier = 1, ownerType = UNIT_TYPE.USER, {hurtsAll = false} = {}) {
+                blockRadius = 0, blockDamage = 0, loud = 1, oddSound = false, soundVariant = null}, multiplier = 1, ownerType = UNIT_TYPE.USER, {hurtsAll = false} = {}) {
         // Damage at a distance: fixed steps when given, else full in the middle and half at the edge.
         const damageAt = distance => {
             if (damageSteps) {
@@ -1099,7 +1099,7 @@ class Game {
             return damage * (1 - 0.5 * distance / radius);
         };
         this.explosions.push(createBlast(x, y, radius));
-        playExplosionSound(x, y, Math.max(radius, 45), {loud, oddSound});
+        playExplosionSound(x, y, Math.max(radius, 45), {loud, oddSound, soundVariant});
         this.shakeCamera(x, y);
         this.blastBlocks(x, y, blockRadius, blockDamage);
         this.addMapDecal(around(x, y, radius * 1.5), ctx => drawScorch(ctx, x, y, radius));
@@ -1148,12 +1148,12 @@ class Game {
      * the player, gangsters, animals, critters - hurting them by distance, and enemies stand stunned for a moment.
      * Walls are not damaged. The player takes `selfDamage` of it from his own shock explosives.
      */
-    shock(x, y, {radius, damageSteps, stunTime, soundDistance, selfDamage = 1, label, loud = 1, oddSound = false},
-          ownerType, now) {
+    shock(x, y, {radius, damageSteps, stunTime, soundDistance, selfDamage = 1, label, loud = 1, oddSound = false,
+              soundVariant = null}, ownerType, now) {
         const damageAt = distance => (damageSteps.find(([r]) => distance <= r) || [0, 0])[1];
         const byUser = ownerType === UNIT_TYPE.USER;
         this.shockBursts.push(createShockBlast(x, y, radius));
-        playZapSound(x, y, {loud, oddSound});
+        playZapSound(x, y, {loud, oddSound, soundVariant});
         this.shakeCamera(x, y);
         this.addMapDecal(around(x, y, 50), ctx => drawLightningScorch(ctx, x, y));
         const arcTo = (tx, ty) => this.arcs.push(createArc(x, y, tx, ty));

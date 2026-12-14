@@ -4,14 +4,16 @@
  */
 import {game} from './game';
 import {getAudio, noise, tone} from './animal-sounds';
+import {GRENADE_SOUNDS} from './grenade-sounds';
 
 const HEAR_DISTANCE = 1400;   // px - farther than that the blast is not heard
 
 /**
  * size: the blast radius in px (bigger blast, lower and longer sound).
  * loud: times louder (a powerful grenade), heard farther too. oddSound: an annoying honk instead of the bang.
+ * soundVariant: a grenade's sound, index in GRENADE_SOUNDS (grenade-sounds.js); none - the classic bang.
  */
-export function playExplosionSound(x, y, size = 40, {loud = 1, oddSound = false} = {}) {
+export function playExplosionSound(x, y, size = 40, {loud = 1, oddSound = false, soundVariant = null} = {}) {
     const level = game.shootVolume ?? 0;
     if (level <= 0 || !game.user) return;
     const hearDistance = HEAR_DISTANCE * Math.sqrt(loud);
@@ -26,6 +28,10 @@ export function playExplosionSound(x, y, size = 40, {loud = 1, oddSound = false}
     const t = ctx.currentTime + 0.01;
     if (oddSound) {
         playAnnoyingSound(ctx, out, t);
+        return;
+    }
+    if (GRENADE_SOUNDS[soundVariant]) {
+        GRENADE_SOUNDS[soundVariant].play(ctx, out, t);
         return;
     }
     playBlast(ctx, out, t, Math.min(1.5, Math.max(0.7, size / 60)));

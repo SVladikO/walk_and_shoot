@@ -14,6 +14,8 @@
  * an enemy mine goes off when the player or an animal steps on it (gangsters know where theirs are).
  */
 import {game} from './game';
+import {GRENADE_SOUNDS, nextGrenadeSound} from './grenade-sounds';
+import {ZAP_SOUNDS, nextZapSound} from './zap-sounds';
 
 /**
  * Grenade damage rings (both kinds): full damage within 30 px of the blast, 50% within 50 px, 5% within 70 px,
@@ -30,17 +32,18 @@ const ODD_SOUND_CHANCE = 0.05;  // a dud of a sound: it goes off with an annoyin
 
 /**
  * The settings a grenade goes off with: its kind's, wider rings when it is a powerful one,
- * plus how it sounds ({loud, oddSound}) - explode() and shock() take this object.
+ * plus how it sounds ({loud, oddSound, soundVariant}) - explode() and shock() take this object.
  */
 export function grenadeConfig(grenade) {
     const base = grenade.shock ? SHOCK_GRENADE : GRENADE;
-    if (!grenade.powerful) return {...base, oddSound: grenade.oddSound};
+    const sound = {oddSound: grenade.oddSound, soundVariant: grenade.soundVariant};
+    if (!grenade.powerful) return {...base, ...sound};
     return {
         ...base,
         radius: base.radius * POWER_RING_SCALE,
         damageSteps: base.damageSteps.map(([px, damage]) => [px * POWER_RING_SCALE, damage]),
         loud: POWER_LOUDNESS,
-        oddSound: grenade.oddSound,
+        ...sound,
     };
 }
 
@@ -124,6 +127,7 @@ export function createGrenade(fromX, fromY, toX, toY, now, owner, shock = false)
         explodeAt: now + GRENADE.fuse,
         powerful: Math.random() < POWER_CHANCE,
         oddSound: Math.random() < ODD_SOUND_CHANCE,
+        soundVariant: shock ? nextZapSound() : nextGrenadeSound(),   // which of the 10 sounds it goes off with
     };
 }
 
@@ -216,6 +220,25 @@ export function drawGrenade(ctx, grenade, now) {
     ctx.strokeText(String(seconds), 0, 0);
     ctx.fillStyle = seconds === 1 ? '#ff4a3d' : '#f6e9cf';
     ctx.fillText(String(seconds), 0, 0);
+    ctx.restore();
+
+    drawSoundName(ctx, grenade, x, y + 14);
+}
+
+/** The name of the sound the grenade will go off with, small, under it on the ground. */
+function drawSoundName(ctx, grenade, x, y) {
+    const text = grenade.oddSound ? 'Annoying honk'
+        : `${grenade.soundVariant} ${(grenade.shock ? ZAP_SOUNDS : GRENADE_SOUNDS)[grenade.soundVariant]?.name ?? ''}`;
+    ctx.save();
+    ctx.font = `bold 12px 'Oswald', Impact, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(26, 20, 18, 0.85)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = grenade.oddSound ? '#ffb347' : grenade.shock ? '#9cc8ff' : '#f6e9cf';
+    ctx.fillText(text, x, y);
     ctx.restore();
 }
 
