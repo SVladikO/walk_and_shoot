@@ -359,6 +359,203 @@ SKINS.gangster = {
 
 export const ENEMY_SKINS = ['raider', 'trooper'];
 
+// ---------------------------------------------------------------- mission outfits
+// Each mission dresses everyone for its land: SKINS[`${skin}_${theme}`]. The desert uses the base skins.
+
+const capeBack = color => (ctx, t) => {
+    const wave = Math.sin(t / 160) * 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-2, -15);
+    ctx.quadraticCurveTo(-22, -14 + wave, -30, -6 + wave);
+    ctx.lineTo(-27, 10 - wave);
+    ctx.quadraticCurveTo(-18, 16, -2, 15);
+    ctx.closePath();
+    fillStroke(ctx, color);
+};
+
+const scarfBack = color => (ctx, t) => {
+    const wave = Math.sin(t / 140) * 3;
+    ctx.lineCap = 'round';
+    [[-5, 0], [3, 4]].forEach(([dy, phase], i) => {
+        ctx.beginPath();
+        ctx.moveTo(-6, dy);
+        ctx.quadraticCurveTo(-20, dy - 8 + wave + phase, -34 + i * 4, dy - 4 - wave);
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+    });
+};
+
+const padsBack = color => ctx => {
+    [-1, 1].forEach(side => {
+        roundRect(ctx, -9, side * 13 - 5, 16, 10, 3);
+        fillStroke(ctx, color);
+    });
+};
+
+/** Round helmet with a visor band. */
+const helmetHead = (shell, visor) => ctx => {
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR, 0, Math.PI * 2);
+    fillStroke(ctx, shell);
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR - 2, -1.1, 1.1);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = visor;
+    ctx.stroke();
+};
+
+/** Fur hood around the face (snow parka). */
+const furHoodHead = (fur, face) => ctx => {
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR + 3, 0, Math.PI * 2);
+    fillStroke(ctx, fur);
+    for (let i = 0; i < 10; i++) {   // fur tufts around the rim
+        const a = i / 10 * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * (UNIT.headR + 2.5), Math.sin(a) * (UNIT.headR + 2.5), 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = fur;
+        ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(2, 0, UNIT.headR - 3, UNIT.headR - 2, 0, 0, Math.PI * 2);
+    fillStroke(ctx, face, 1.5);
+};
+
+/** Hat with a wide brim (jungle boonie). */
+const brimHatHead = (brim, crown, band) => ctx => {
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR + 4.5, 0, Math.PI * 2);
+    fillStroke(ctx, brim);
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR - 1, 0, Math.PI * 2);
+    fillStroke(ctx, crown);
+    if (band) {
+        ctx.beginPath();
+        ctx.arc(0, 0, UNIT.headR - 1, 0, Math.PI * 2);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = band;
+        ctx.stroke();
+    }
+};
+
+/** Hood that comes to a point at the back. */
+const hoodHead = (hood, face) => ctx => {
+    ctx.beginPath();
+    ctx.moveTo(-17, 0);
+    ctx.quadraticCurveTo(-10, -11, 2, -10);
+    ctx.quadraticCurveTo(11, 0, 2, 10);
+    ctx.quadraticCurveTo(-10, 11, -17, 0);
+    fillStroke(ctx, hood);
+    ctx.beginPath();
+    ctx.ellipse(4, 0, 4, 6, 0, -Math.PI / 2, Math.PI / 2);
+    ctx.fillStyle = face;
+    ctx.fill();
+};
+
+/** Leafy ghillie cape: a cape with leaves stuck on it. */
+const leafCapeBack = (cape, leaf) => (ctx, t) => {
+    capeBack(cape)(ctx, t);
+    [[-10, -9], [-18, -3], [-24, 4], [-12, 6], [-20, 10], [-6, 0]].forEach(([lx, ly], i) => {
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, 4, 2, i * 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = i % 2 ? leaf : cape;
+        ctx.fill();
+        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+    });
+};
+
+/** Fur hat with ear flaps (ushanka). */
+const ushankaHead = (fur, top) => ctx => {
+    [-1, 1].forEach(side => {
+        ctx.beginPath();
+        ctx.ellipse(-2, side * (UNIT.headR + 1), 6, 3.5, 0, 0, Math.PI * 2);
+        fillStroke(ctx, fur, 1.5);
+    });
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR + 1.5, 0, Math.PI * 2);
+    fillStroke(ctx, fur);
+    ctx.beginPath();
+    ctx.arc(-1, 0, UNIT.headR - 3, 0, Math.PI * 2);
+    fillStroke(ctx, top, 1.5);
+};
+
+/** Beret tilted to one side. */
+const beretHead = (beret, badge) => ctx => {
+    ctx.beginPath();
+    ctx.arc(0, 0, UNIT.headR, 0, Math.PI * 2);
+    fillStroke(ctx, '#c98d62');
+    ctx.beginPath();
+    ctx.ellipse(-2, -2, UNIT.headR, UNIT.headR - 1.5, -0.4, 0, Math.PI * 2);
+    fillStroke(ctx, beret);
+    ctx.beginPath();
+    ctx.arc(3, -5, 2, 0, Math.PI * 2);
+    ctx.fillStyle = badge;
+    ctx.fill();
+};
+
+Object.assign(SKINS, {
+    // Frozen North: parkas, fur hoods, ushankas, snow camo.
+    nomad_snow: {
+        body: '#eef2f5', sleeve: '#dfe6ec',
+        drawBack: scarfBack('#e0782b'),
+        drawHead: furHoodHead('#c9b393', '#e9eef2'),
+    },
+    gangster_snow: {
+        body: '#2f3846', sleeve: '#262e3a',
+        drawBack: scarfBack('#8a93a0'),
+        drawHead: ushankaHead('#6b4a2f', '#3d434d'),
+    },
+    raider_snow: {
+        body: '#e3e9ef', sleeve: '#d3dbe3',
+        drawBack: capeBack('#f2f6fa'),
+        drawHead: hoodHead('#eef3f8', '#2b3440'),
+    },
+    trooper_snow: {
+        body: '#4d5d6e', sleeve: '#43515f',
+        drawBack: padsBack('#a9bdd0'),
+        drawHead: helmetHead('#f1f4f7', '#22303e'),
+    },
+    // Jungle: olive and camo, boonie hats, berets, leafy capes.
+    nomad_jungle: {
+        body: '#7a8a43', sleeve: '#6b7a39',
+        drawBack: scarfBack('#c9361f'),
+        drawHead: brimHatHead('#b4a36a', '#9c8c55', '#5d6b2e'),
+    },
+    gangster_jungle: {
+        body: '#4b5a2e', sleeve: '#404d27',
+        drawBack: ctx => {   // ammo belt across the chest
+            ctx.beginPath();
+            ctx.moveTo(-8, -12);
+            ctx.lineTo(8, 12);
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#7a5a2a';
+            ctx.stroke();
+        },
+        drawHead: beretHead('#a8231d', '#f3d21e'),
+    },
+    raider_jungle: {
+        body: '#55703a', sleeve: '#4a6332',
+        drawBack: leafCapeBack('#3f6b2a', '#6f9a3c'),
+        drawHead: hoodHead('#4c7a30', '#1d2a12'),
+    },
+    trooper_jungle: {
+        body: '#3e4a2a', sleeve: '#354024',
+        drawBack: padsBack('#8c7a4a'),
+        drawHead: helmetHead('#56653a', '#1d2412'),
+    },
+});
+
+/** The skin a unit wears in this mission's land (theme), or the base skin. */
+export function themedSkin(skin, theme) {
+    return SKINS[`${skin}_${theme}`] ? `${skin}_${theme}` : skin;
+}
+
 // ---------------------------------------------------------------- unit
 
 function drawArm(ctx, fromX, fromY, toX, toY, color) {
@@ -1593,6 +1790,12 @@ const BLOCK_STYLES = {
         shadow: 'rgba(40, 70, 110, 0.35)', light: 'rgba(235, 248, 255, 0.6)', crack: 'rgba(30, 60, 95, 0.55)',
         snowCap: true,
     },
+    // mossy old stone, vines hanging over the edge
+    jungle: {
+        top: [122, 128, 98], sideShade: 0.78, outline: '#1e2814',
+        shadow: 'rgba(20, 40, 15, 0.45)', light: 'rgba(220, 235, 190, 0.35)', crack: 'rgba(30, 40, 20, 0.6)',
+        mossCap: true,
+    },
 };
 const rgb = ([r, g, b], k = 1) => `rgb(${Math.round(r * k)}, ${Math.round(g * k)}, ${Math.round(b * k)})`;
 
@@ -1693,6 +1896,9 @@ function drawBlocks(ctx, blocks, theme = 'desert') {
         if (look.snowCap) {
             drawSnowCap(ctx, x, y, w, topH, rnd);
         }
+        if (look.mossCap) {
+            drawMossCap(ctx, x, y, w, topH, rnd);
+        }
     });
 }
 
@@ -1719,6 +1925,137 @@ function drawSnowCap(ctx, x, y, w, topH, rnd) {
     // blue shade along the lower edge of the snow
     ctx.fillStyle = 'rgba(160, 195, 225, 0.35)';
     ctx.fillRect(x + 6, y + depth - 4, w - 12, 3);
+}
+
+/** Moss patches on top of an old stone block and a vine hanging down its side. */
+function drawMossCap(ctx, x, y, w, topH, rnd) {
+    const patches = 2 + Math.floor(rnd() * 3);
+    for (let i = 0; i < patches; i++) {
+        const px = x + 6 + rnd() * (w - 12), py = y + 5 + rnd() * (topH - 10);
+        const r = 4 + rnd() * Math.min(w, topH) * 0.18;
+        ctx.beginPath();
+        ctx.ellipse(px, py, r, r * 0.7, rnd() * 3, 0, Math.PI * 2);
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(86, 130, 52, 0.85)' : 'rgba(110, 156, 64, 0.8)';
+        ctx.fill();
+    }
+    if (rnd() > 0.45) {
+        const vx = x + 8 + rnd() * (w - 16);
+        const len = topH * (0.5 + rnd() * 0.6);
+        ctx.beginPath();
+        ctx.moveTo(vx, y + 2);
+        ctx.quadraticCurveTo(vx + 6, y + len / 2, vx - 2, y + len);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#3f6b2a';
+        ctx.stroke();
+        for (let k = 0.25; k < 1; k += 0.25) {
+            ctx.beginPath();
+            ctx.ellipse(vx + 3 * Math.sin(k * 6), y + len * k, 3, 1.6, k * 4, 0, Math.PI * 2);
+            ctx.fillStyle = '#5c8f34';
+            ctx.fill();
+        }
+    }
+}
+
+// ---------------------------------------------------------------- jungle ground
+
+function drawJungleGround(ctx, width, height, rnd) {
+    ctx.fillStyle = '#5d7a37';
+    ctx.fillRect(0, 0, width, height);
+
+    // dark shade under the canopy and sunny spots
+    const patches = Math.max(14, Math.round(width * height / 110000));
+    for (let i = 0; i < patches; i++) {
+        const x = rnd() * width, y = rnd() * height, r = 110 + rnd() * 260;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rnd() > 0.55 ? 'rgba(200, 220, 120, 0.25)' : 'rgba(25, 45, 20, 0.3)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // leaf litter: little leaves lying every way
+    const leaves = Math.round((width * height) / 2600);
+    for (let i = 0; i < leaves; i++) {
+        const x = rnd() * width, y = rnd() * height;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 2.5 + rnd() * 3, 1.2 + rnd() * 1.2, rnd() * Math.PI, 0, Math.PI * 2);
+        const k = rnd();
+        ctx.fillStyle = k < 0.45 ? 'rgba(70, 104, 42, 0.7)' : k < 0.8 ? 'rgba(124, 150, 64, 0.55)' : 'rgba(150, 110, 50, 0.5)';
+        ctx.fill();
+    }
+
+    // mud specks
+    for (let i = 0; i < leaves / 6; i++) {
+        ctx.beginPath();
+        ctx.arc(rnd() * width, rnd() * height, 1 + rnd() * 2.4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(70, 50, 25, 0.35)';
+        ctx.fill();
+    }
+}
+
+/** Top-down palm: long feathered leaves around the top. */
+function drawPalm(ctx, x, y, r, rnd) {
+    ctx.beginPath();
+    ctx.ellipse(x + r * 0.35, y + r * 0.4, r, r * 0.7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20, 40, 15, 0.3)';
+    ctx.fill();
+    const fronds = 7;
+    for (let i = 0; i < fronds; i++) {
+        const a = i / fronds * Math.PI * 2 + rnd() * 0.3;
+        const ex = x + Math.cos(a) * r, ey = y + Math.sin(a) * r;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + Math.cos(a + 0.3) * r * 0.6, y + Math.sin(a + 0.3) * r * 0.6, ex, ey);
+        ctx.quadraticCurveTo(x + Math.cos(a - 0.3) * r * 0.6, y + Math.sin(a - 0.3) * r * 0.6, x, y);
+        fillStroke(ctx, i % 2 ? '#3f7a2c' : '#4f8f36', 1.2, '#1e3414');
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.16, 0, Math.PI * 2);
+    fillStroke(ctx, '#7a5a2e', 1.2, '#1e3414');
+}
+
+function drawFern(ctx, x, y, rnd) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2 + rnd() * 0.4;
+        const l = 10 + rnd() * 8;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(Math.cos(a + 0.4) * l * 0.5, Math.sin(a + 0.4) * l * 0.5, Math.cos(a) * l, Math.sin(a) * l);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = i % 2 ? '#2f5f22' : '#467d30';
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function drawMossRock(ctx, x, y, r, rnd) {
+    drawRock(ctx, x, y, r, rnd);
+    ctx.beginPath();
+    ctx.ellipse(x - r * 0.2, y - r * 0.3, r * 0.55, r * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(86, 130, 52, 0.9)';
+    ctx.fill();
+}
+
+function drawJungleDecorations(ctx, width, height, border, rnd) {
+    const count = Math.round((width + height) / 60);
+    for (let i = 0; i < count; i++) {
+        const side = Math.floor(rnd() * 4);
+        const along = rnd();
+        const depth = 14 + rnd() * (border - 28);
+        const [x, y] = [
+            [along * width, depth],
+            [along * width, height - depth],
+            [depth, along * height],
+            [width - depth, along * height],
+        ][side];
+        const kind = rnd();
+        if (kind < 0.4) drawPalm(ctx, x, y, 18 + rnd() * 12, rnd);
+        else if (kind < 0.75) drawFern(ctx, x, y, rnd);
+        else drawMossRock(ctx, x, y, 6 + rnd() * 8, rnd);
+    }
 }
 
 // ---------------------------------------------------------------- snow ground
@@ -1847,10 +2184,13 @@ function drawSnowDecorations(ctx, width, height, border, rnd) {
 export function drawArena(ctx, {width, height, border, blocks, seed = 7, theme = 'desert'}) {
     const rnd = seeded(seed * 7919 + 13);
     const isSnow = theme === 'snow';
-    isSnow ? drawSnowGround(ctx, width, height, rnd) : drawSand(ctx, width, height, rnd);
+    const isJungle = theme === 'jungle';
+    if (isSnow) drawSnowGround(ctx, width, height, rnd);
+    else if (isJungle) drawJungleGround(ctx, width, height, rnd);
+    else drawSand(ctx, width, height, rnd);
 
     // Darken the border band so the walkable area reads clearly.
-    const band = isSnow ? '60, 100, 140' : '120, 55, 20';
+    const band = isSnow ? '60, 100, 140' : isJungle ? '20, 40, 15' : '120, 55, 20';
     ctx.save();
     ctx.fillStyle = `rgba(${band}, 0.12)`;
     ctx.beginPath();
@@ -1863,12 +2203,21 @@ export function drawArena(ctx, {width, height, border, blocks, seed = 7, theme =
     ctx.strokeRect(border, border, width - border * 2, height - border * 2);
     ctx.restore();
 
-    isSnow ? drawSnowDecorations(ctx, width, height, border, rnd) : drawDecorations(ctx, width, height, border, rnd);
+    if (isSnow) drawSnowDecorations(ctx, width, height, border, rnd);
+    else if (isJungle) drawJungleDecorations(ctx, width, height, border, rnd);
+    else drawDecorations(ctx, width, height, border, rnd);
     drawBlocks(ctx, blocks, theme);
 }
 
-/** Front-facing portrait of the player for the HUD. */
-export function drawPortrait(ctx, size) {
+const PORTRAIT = {
+    desert: {shoulders: '#e8dcc2', scarf: '#1f8ea0', hat: '#f1e8d6'},
+    snow: {shoulders: '#eef2f5', scarf: '#e0782b', hat: '#c9b393'},
+    jungle: {shoulders: '#7a8a43', scarf: '#c9361f', hat: '#b4a36a'},
+};
+
+/** Front-facing portrait of the player for the HUD, dressed for the mission's land. */
+export function drawPortrait(ctx, size, theme = 'desert') {
+    const look = PORTRAIT[theme] || PORTRAIT.desert;
     ctx.clearRect(0, 0, size, size);
     ctx.save();
     ctx.scale(size / 64, size / 64);
@@ -1878,7 +2227,7 @@ export function drawPortrait(ctx, size) {
     ctx.moveTo(6, 64);
     ctx.quadraticCurveTo(10, 44, 32, 42);
     ctx.quadraticCurveTo(54, 44, 58, 64);
-    fillStroke(ctx, '#e8dcc2');
+    fillStroke(ctx, look.shoulders);
     // face
     ctx.beginPath();
     ctx.ellipse(32, 30, 12, 13, 0, 0, Math.PI * 2);
@@ -1890,13 +2239,13 @@ export function drawPortrait(ctx, size) {
     ctx.lineTo(48, 46);
     ctx.quadraticCurveTo(32, 54, 16, 46);
     ctx.closePath();
-    fillStroke(ctx, '#1f8ea0');
+    fillStroke(ctx, look.scarf);
     ctx.beginPath();
     ctx.moveTo(44, 44);
     ctx.quadraticCurveTo(52, 50, 50, 60);
     ctx.lineTo(44, 58);
     ctx.closePath();
-    fillStroke(ctx, '#1f8ea0');
+    fillStroke(ctx, look.scarf);
     // eyes
     ctx.fillStyle = OUTLINE;
     ctx.fillRect(25, 26, 4, 3);
@@ -1909,11 +2258,33 @@ export function drawPortrait(ctx, size) {
     ctx.lineTo(51, 25);
     ctx.lineTo(13, 25);
     ctx.closePath();
-    fillStroke(ctx, '#f1e8d6');
+    fillStroke(ctx, look.hat);
     ctx.beginPath();
     ctx.ellipse(26, 13, 5, 3, -0.4, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.fill();
 
+    ctx.restore();
+}
+
+/** "z z" floating up over a sleeping animal. */
+export function drawSleepMarks(ctx, x, y) {
+    const now = performance.now();
+    ctx.save();
+    ctx.font = `bold 15px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(42, 26, 18, 0.8)';
+    ctx.fillStyle = 'rgba(255, 246, 220, 0.95)';
+    [0, 1, 2].forEach(i => {
+        const t = ((now / 1800) + i / 3) % 1;
+        const zx = x + 8 + t * 14;
+        const zy = y - t * 22;
+        ctx.globalAlpha = Math.sin(t * Math.PI);
+        ctx.font = `bold ${11 + t * 8}px ${FONT_FAMILY}`;
+        ctx.strokeText('z', zx, zy);
+        ctx.fillText('z', zx, zy);
+    });
     ctx.restore();
 }

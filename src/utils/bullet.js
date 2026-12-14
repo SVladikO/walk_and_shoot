@@ -62,6 +62,21 @@ export default class Bullet {
             //changeUserHealth();
         }
 
+        // Gangsters' bullets hit animals too (never other gangsters): the animal turns on the shooter.
+        if (this.ownerType === UNIT_TYPE.UNIT && !this.isDead) {
+            const animal = game.enemies.find(unit => unit.isAnimal && !unit.isDead()
+                && unit.isBulletOn(this.lastX, this.lastY));
+            if (animal) {
+                animal.health -= this.damage;
+                const now = performance.now();
+                if (this.weapon.burnTime) animal.burnUntil = now + this.weapon.burnTime;
+                if (this.weapon.freezeTime) animal.frozenUntil = now + this.weapon.freezeTime;
+                if (animal.isDead()) animal.killedByCritter = true;   // shot by a gangster: not the player's kill
+                animal.onAttacked?.(this.getShooter());
+                this.isDead = true;
+            }
+        }
+
         //For unit bullet check does it kick UNIT
         if (this.ownerType === UNIT_TYPE.USER) {
             game.enemies.forEach(unit => {
@@ -107,6 +122,7 @@ export default class Bullet {
     /** Who fired: the player, or the enemy closest to where the bullet started. */
     getShooter() {
         if (this.ownerType === UNIT_TYPE.USER) return game.user;
+        if (this.shooter && !this.shooter.isDead()) return this.shooter;
         let shooter = null;
         let best = Infinity;
         game.enemies.forEach(enemy => {

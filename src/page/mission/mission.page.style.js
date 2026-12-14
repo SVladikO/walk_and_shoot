@@ -29,7 +29,7 @@ export const Wrapper = styled.div`
     box-sizing: border-box;
     padding: 32px 48px 60px;
     color: ${colors.cream};
-    background: ${p => p.$theme === 'snow' ? '#1d3346' : colors.bg};
+    background: ${p => ({snow: '#1d3346', jungle: '#1c3320'})[p.$theme] || colors.bg};
     ${displayFont};
     display: flex;
     flex-direction: column;
@@ -75,9 +75,10 @@ export const BackButton = styled.button`
 
 export const Roadmap = styled.div`
     position: relative;
-    background: ${p => p.$theme === 'snow'
-        ? 'radial-gradient(circle at 20% 30%, #ffffff, #dfe9f2 60%, #c9d9e8)'
-        : colors.sand};
+    background: ${p => ({
+        snow: 'radial-gradient(circle at 20% 30%, #ffffff, #dfe9f2 60%, #c9d9e8)',
+        jungle: 'radial-gradient(circle at 25% 30%, #8fb257, #5d7a37 60%, #3f5a26)',
+    })[p.$theme] || colors.sand};
     border: 4px solid ${colors.cream};
     border-radius: 12px;
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
@@ -97,12 +98,12 @@ export const MapPath = styled.svg`
     }
 
     .road-edge {
-        stroke: ${p => p.$theme === 'snow' ? '#5f7f9c' : colors.brickDark};
+        stroke: ${p => ({snow: '#5f7f9c', jungle: '#3a2a16'})[p.$theme] || colors.brickDark};
         stroke-width: 26px;
     }
 
     .road {
-        stroke: ${p => p.$theme === 'snow' ? '#a9c2d8' : '#d79a68'};
+        stroke: ${p => ({snow: '#a9c2d8', jungle: '#9c7a48'})[p.$theme] || '#d79a68'};
         stroke-width: 20px;
     }
 

@@ -260,7 +260,11 @@ export class Unit {
             ? getRadianAngle(muzzle.x, this.aimX, muzzle.y, this.aimY)
             : this.angle;
 
-        return this.weapon.shoot(angle, a => new Bullet(muzzle.x, muzzle.y, a, this.weapon, this.unitType));
+        return this.weapon.shoot(angle, a => {
+            const bullet = new Bullet(muzzle.x, muzzle.y, a, this.weapon, this.unitType);
+            bullet.shooter = this;   // who fired: a hit animal fights back against it
+            return bullet;
+        });
     }
 
     renderBars(ctx) {

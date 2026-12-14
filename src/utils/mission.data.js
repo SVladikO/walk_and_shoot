@@ -1,11 +1,16 @@
 import {ENEMY_KIND} from './types';
 import {WEAPONS} from './gun';
 import {SNOW_LEVELS} from './mission-snow.data';
+import {JUNGLE_LEVELS} from './mission-jungle.data';
+import {generatedLevel, openPockets, seededRandom, walkSteps} from './level-generator';
 
 /**
- * Missions: each has 10 levels with a fixed layout and its own look (theme).
+ * Missions: each has 15 levels with a fixed layout and its own look (theme): the land, the walls,
+ * and what everyone wears (see themedSkin in sprites.js).
  * This file has the desert mission "Stop the Gangsters", the registry (MISSIONS)
- * and the map parser. The snow mission levels are in mission-snow.data.js.
+ * and the map parser. The snow mission levels are in mission-snow.data.js, the jungle ones in
+ * mission-jungle.data.js. Levels 1-10 bring a new gun each; levels 11-15 are the endgame
+ * (seeded maps from level-generator.js).
  *
  * The screen shows 16 x 8 cells. A level map is `scale` times bigger (1.5 - 3),
  * e.g. 24 x 12 or 48 x 24 cells, and the camera follows the player.
@@ -352,9 +357,69 @@ const DESERT_LEVELS = [
     },
 ];
 
+// Levels 11-15: every gun is yours by now; the gang sends its best, with the boss at the end.
+const DESERT_ENDGAME = [
+    generatedLevel({
+        name: 'Oasis Ambush', seed: 1101, scale: 2.75, parTime: 380,
+        brief: 'The gang holds the only water for miles. Tigers drink there too.',
+        units: {
+            t: {kind: TIGER, count: 3, move: 'patrol'},
+            k: {kind: ROCKETEER, count: 4, facing: 'W', scan: true},
+            z: {kind: LASER, count: 4, facing: 'S'},
+            p: {kind: PLASMA, count: 3, move: 'patrol', onSpot: 'chase'},
+        },
+    }),
+    generatedLevel({
+        name: 'Canyon Convoy', seed: 1102, scale: 2.75, parTime: 400,
+        brief: 'A convoy rests in the canyon. Snipers on the rocks, bears in the shade.',
+        units: {
+            B: {kind: BEAR, count: 3, move: 'patrol'},
+            s: {kind: SNIPER, count: 4, facing: 'W', scan: true},
+            m: {kind: MACHINE_GUN, count: 4, move: 'patrol'},
+            f: {kind: FLAMER, count: 3, facing: 'N', onSpot: 'chase'},
+        },
+    }),
+    generatedLevel({
+        name: 'Sandstorm Depot', seed: 1103, scale: 3, parTime: 420,
+        brief: 'Weapons depot in the dunes. Elephants wander through it: do not hurt them.',
+        units: {
+            e: {kind: ELEPHANT, count: 3, move: 'patrol'},
+            z: {kind: LASER, count: 5, facing: 'S', scan: true},
+            k: {kind: ROCKETEER, count: 4, facing: 'W'},
+            q: {kind: PLASMA, count: 3, move: 'patrol'},
+        },
+        health: 3,
+    }),
+    generatedLevel({
+        name: 'Scorpion Pass', seed: 1104, scale: 3, parTime: 450,
+        brief: 'The last pass before the fortress. Every gun of the gang waits on it.',
+        units: {
+            t: {kind: TIGER, count: 2, move: 'patrol'},
+            B: {kind: BEAR, count: 2, move: 'patrol'},
+            s: {kind: SNIPER, count: 4, facing: 'W', scan: true},
+            z: {kind: LASER, count: 5, facing: 'S'},
+            f: {kind: FLAMER, count: 3, onSpot: 'chase'},
+        },
+        health: 3,
+    }),
+    generatedLevel({
+        name: 'Gang Fortress', seed: 1105, scale: 3, parTime: 500,
+        brief: 'The gang bosses hide deep in the fortress. Finish it.',
+        units: {
+            t: {kind: TIGER, count: 2, move: 'patrol'},
+            z: {kind: LASER, count: 6, facing: 'W', scan: true},
+            k: {kind: ROCKETEER, count: 5, facing: 'S'},
+            s: {kind: SNIPER, count: 3, facing: 'W', scan: true},
+            X: {kind: BOSS, count: 2, far: true, facing: 'W'},
+        },
+        health: 4, damage: 2,
+    }),
+];
+
 export const THEME = {
     DESERT: 'desert',
     SNOW: 'snow',
+    JUNGLE: 'jungle',
 };
 
 export const MISSIONS = [
@@ -364,7 +429,8 @@ export const MISSIONS = [
         tagline: 'Tigers, bears, elephants and armed gangs. Sneak, shoot, survive.',
         theme: THEME.DESERT,
         userHealth: 80,
-        levels: DESERT_LEVELS,
+        animals: [TIGER, BEAR, ELEPHANT],
+        levels: [...DESERT_LEVELS, ...DESERT_ENDGAME],
     },
     {
         id: 'frozen-north',
@@ -372,7 +438,17 @@ export const MISSIONS = [
         tagline: 'Snow leopards, polar bears and mammoths. The gang hides in the cold.',
         theme: THEME.SNOW,
         userHealth: 80,
+        animals: [ENEMY_KIND.SNOW_LEOPARD, ENEMY_KIND.POLAR_BEAR, ENEMY_KIND.MAMMOTH],
         levels: SNOW_LEVELS,
+    },
+    {
+        id: 'jungle-raid',
+        title: 'Jungle Raid',
+        tagline: 'Jaguars, sloth bears and forest elephants. The gang smuggles under the canopy.',
+        theme: THEME.JUNGLE,
+        userHealth: 80,
+        animals: [ENEMY_KIND.JAGUAR, ENEMY_KIND.SLOTH_BEAR, ENEMY_KIND.FOREST_ELEPHANT],
+        levels: JUNGLE_LEVELS,
     },
 ];
 
@@ -382,67 +458,93 @@ export const getMission = missionId => MISSIONS.find(mission => mission.id === m
 
 const FACING = {E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2};
 
-const BAND_HEIGHT = 6;   // rows between two horizontal walls
+// The screen shows 16 x 8 cells with the player in the middle: 7-8 cells to each side, 3-4 up and down.
+// Walls cut the map into rooms that fit in that view, so an enemy that can see the player is on screen.
+const BAND_HEIGHT = 5;   // rows from one horizontal wall to the next: 4 free rows between them
+const ROOM_WIDTH = 10;   // columns from one vertical wall to the next: 9 free columns between them
 const DOOR_WIDTH = 2;    // cells of the opening in each wall
+const PAR_TIME_ROOMS = 1.25;   // more time for the 3rd star: the way through the rooms is longer
 
 /**
- * Cut the map into horizontal bands with walls, so the player goes band by band and
- * enemies of the next bands can not see him or attack from below while he is still above.
- * Each wall has one doorway: at the reachable spot farthest from where the player came into
- * the band, so the way zigzags through the whole level. Units, bottles and the player are never
- * walled in: one in a wall row moves to a free cell next to it, and a pocket the wall would
- * close off gets an extra opening to the band next to it.
+ * Cut the map into rooms: horizontal walls every BAND_HEIGHT rows and, inside each band,
+ * vertical walls every ROOM_WIDTH columns, so enemies out of the screen can not see or shoot the player.
+ * - Vertical walls get a doorway at the top or bottom of the band (alternating, so the way zigzags).
+ * - Each horizontal wall gets one doorway at the reachable spot farthest from where the player came into
+ *   the band, so the way goes through the whole level.
+ * - Units, bottles and the player are never walled in: one in a wall moves to a free cell next to it.
+ * - In the end every free cell is made reachable (a closed pocket gets an opening).
  * Returns a new map (array of strings).
  */
-function addHorizontalCuts(map) {
+function addRoomCuts(map) {
     const grid = map.map(row => [...row]);
     const rows = grid.length;
     const cols = grid[0].length;
     const inside = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols;
-    const isFree = (r, c) => inside(r, c) && grid[r][c] !== '#';
     const userRow = grid.findIndex(row => row.includes('U'));
     if (userRow < 0) return map;
     const userCol = grid[userRow].indexOf('U');
 
-    const reachable = () => {
-        const seen = new Set([userRow * cols + userCol]);
-        const queue = [[userRow, userCol]];
-        while (queue.length) {
-            const [r, c] = queue.shift();
-            [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].forEach(([nr, nc]) => {
-                if (isFree(nr, nc) && !seen.has(nr * cols + nc)) {
-                    seen.add(nr * cols + nc);
-                    queue.push([nr, nc]);
-                }
-            });
-        }
-        return seen;
-    };
+    const reachable = () => walkSteps(grid, userRow, userCol);
 
     const wallRows = [];
     for (let row = BAND_HEIGHT; row < rows - 3; row += BAND_HEIGHT) {
         if (row !== userRow) wallRows.push(row);
     }
+    const wallCols = [];
+    for (let col = ROOM_WIDTH; col < cols - 3; col += ROOM_WIDTH) {
+        if (col !== userCol) wallCols.push(col);
+    }
+    const isWallRow = r => wallRows.includes(r);
+    const isWallCol = c => wallCols.includes(c);
 
+    /** Put a wall at (r, c); a unit / bottle / the player standing there moves next to it first. */
+    const wallUp = (r, c, spots) => {
+        const char = grid[r][c];
+        if (char !== '.' && char !== '#') {
+            const spot = spots.find(([sr, sc]) => inside(sr, sc) && grid[sr][sc] === '.'
+                && !isWallRow(sr) && !isWallCol(sc));
+            if (spot) grid[spot[0]][spot[1]] = char;
+        }
+        grid[r][c] = '#';
+    };
+
+    // 1. Vertical walls inside each band (between the horizontal wall rows)
+    const bandTops = [0, ...wallRows.map(r => r + 1)];
+    const bandBottoms = [...wallRows.map(r => r - 1), rows - 1];
+    bandTops.forEach((top, band) => {
+        const bottom = bandBottoms[band];
+        wallCols.forEach((col, k) => {
+            for (let r = top; r <= bottom; r++) {
+                wallUp(r, col, [[r, col - 1], [r, col + 1], [r - 1, col - 1], [r + 1, col + 1], [r - 1, col + 1], [r + 1, col - 1]]);
+            }
+            // doorway: top or bottom of the band, every other wall the other way
+            const atTop = (band + k) % 2 === 0;
+            for (let i = 0; i < DOOR_WIDTH; i++) {
+                const r = atTop ? top + i : bottom - i;
+                if (r < top || r > bottom) continue;
+                grid[r][col] = '.';
+                // keep the doorway open on both sides
+                [col - 1, col + 1].forEach(c => {
+                    if (inside(r, c) && grid[r][c] === '#') grid[r][c] = '.';
+                });
+            }
+        });
+    });
+
+    // 2. Horizontal walls, one doorway each
     let entryCol = userCol;
     wallRows.forEach(row => {
-        // 1. the wall, units and bottles in it move out of the way
         for (let col = 0; col < cols; col++) {
-            const char = grid[row][col];
-            if (char !== '.' && char !== '#') {
-                const spot = [[row - 1, col], [row + 1, col], [row - 1, col + 1], [row - 1, col - 1],
-                    [row + 1, col + 1], [row + 1, col - 1]]
-                    .find(([r, c]) => inside(r, c) && grid[r][c] === '.');
-                if (spot) grid[spot[0]][spot[1]] = char;
-            }
-            grid[row][col] = '#';
+            wallUp(row, col, [[row - 1, col], [row + 1, col], [row - 1, col + 1], [row - 1, col - 1],
+                [row + 1, col + 1], [row + 1, col - 1]]);
         }
-        // 2. the doorway: reachable from above, as far as possible from where the band was entered
+        // the doorway: reachable from above, as far as possible from where the band was entered
         const seen = reachable();
         let door = -1;
         for (let col = 0; col <= cols - DOOR_WIDTH; col++) {
-            const open = Array.from({length: DOOR_WIDTH}, (_, i) => seen.has((row - 1) * cols + col + i));
-            if (!open.every(Boolean)) continue;
+            const cells = Array.from({length: DOOR_WIDTH}, (_, i) => col + i);
+            if (cells.some(isWallCol)) continue;
+            if (!cells.every(c => seen.has((row - 1) * cols + c))) continue;
             const center = col + (DOOR_WIDTH - 1) / 2;
             const best = door + (DOOR_WIDTH - 1) / 2;
             if (door < 0 || Math.abs(center - entryCol) > Math.abs(best - entryCol)) door = col;
@@ -450,27 +552,15 @@ function addHorizontalCuts(map) {
         if (door < 0) return;   // nothing reachable above: the pocket check below opens it
         for (let i = 0; i < DOOR_WIDTH; i++) {
             grid[row][door + i] = '.';
-            if (inside(row + 1, door + i) && grid[row + 1][door + i] === '#') grid[row + 1][door + i] = '.';
+            if (inside(row + 1, door + i) && grid[row + 1][door + i] === '#' && !isWallCol(door + i)) {
+                grid[row + 1][door + i] = '.';
+            }
         }
         entryCol = door + (DOOR_WIDTH - 1) / 2;
     });
 
-    // 3. A pocket closed off by a wall (other walls of the map around it): one opening to the band next to it.
-    for (let guard = 0; guard < 50; guard++) {
-        const seen = reachable();
-        let opened = false;
-        for (const row of wallRows) {
-            for (let col = 0; col < cols && !opened; col++) {
-                if (grid[row][col] !== '#' || !isFree(row - 1, col) || !isFree(row + 1, col)) continue;
-                if (seen.has((row - 1) * cols + col) !== seen.has((row + 1) * cols + col)) {
-                    grid[row][col] = '.';
-                    opened = true;
-                }
-            }
-            if (opened) break;
-        }
-        if (!opened) break;
-    }
+    // 3. A pocket closed off by the walls: open it to the part next to it.
+    openPockets(grid, userRow, userCol);
     return grid.map(row => row.join(''));
 }
 
@@ -500,6 +590,38 @@ function findExitIndex(map, startIndex) {
     return best;
 }
 
+/** Extra wild animals on a level: more the further into the mission (1 on level 1, 7 on level 15). */
+const extraAnimalCount = levelIndex => 1 + Math.floor(levelIndex * 0.45);
+
+/**
+ * Wild animals of the mission's land added to a level, on top of the ones drawn on its map:
+ * the calm elephant kind first, the hunters (big cat, bear) join from levels 3 and 6.
+ * Seeded by mission and level, so a level always gets the same ones in the same places:
+ * free cells at least 8 steps from the start, not next to anyone else.
+ */
+function addExtraAnimals(mission, levelIndex, map, enemies, userStartIndex) {
+    const [cat, bear, big] = mission.animals || [];
+    if (!cat) return;
+    const kinds = levelIndex < 2 ? [big] : levelIndex < 5 ? [big, cat] : [big, cat, bear];
+    const rnd = seededRandom([...mission.id].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 7) + levelIndex * 101);
+    const cols = map[0].length;
+    const grid = map.map(row => [...row]);
+    const steps = walkSteps(grid, Math.floor(userStartIndex / cols), userStartIndex % cols);
+    const taken = enemies.map(({index}) => index);
+    const isClear = index => taken.every(other => Math.max(Math.abs(other % cols - index % cols),
+        Math.abs(Math.floor(other / cols) - Math.floor(index / cols))) >= 2);
+    const options = [...steps.entries()]
+        .filter(([index, d]) => d >= 8 && map[Math.floor(index / cols)][index % cols] === '.')
+        .map(([index]) => index);
+    for (let i = 0; i < extraAnimalCount(levelIndex); i++) {
+        const free = options.filter(isClear);
+        if (!free.length) return;
+        const index = free[Math.floor(rnd() * free.length)];
+        taken.push(index);
+        enemies.push({kind: kinds[i % kinds.length], index, move: 'patrol', facing: rnd() * Math.PI * 2});
+    }
+}
+
 /**
  * Turn a level map into the shape game.start() understands.
  */
@@ -512,8 +634,8 @@ export function getMissionLevel(missionId, levelIndex) {
     const enemies = [];
     let userStartIndex = 0;
 
-    // Horizontal walls between bands of the map (a level may turn them off with cuts: false).
-    const map = level.cuts === false ? level.map : addHorizontalCuts(level.map);
+    // Walls between rooms of the map (a level may turn them off with cuts: false).
+    const map = level.cuts === false ? level.map : addRoomCuts(level.map);
     const cols = map[0].length;
     const rows = map.length;
 
@@ -535,6 +657,8 @@ export function getMissionLevel(missionId, levelIndex) {
         });
     });
 
+    addExtraAnimals(mission, levelIndex, map, enemies, userStartIndex);
+
     return {
         isMission: true,
         missionId: mission.id,
@@ -544,7 +668,8 @@ export function getMissionLevel(missionId, levelIndex) {
         levelIndex,
         name: level.name,
         brief: level.brief,
-        parTime: level.parTime,
+        // rooms make the way longer than the open maps the par times were set for
+        parTime: Math.round(level.parTime * (level.cuts === false ? 1 : PAR_TIME_ROOMS)),
         userHealth: mission.userHealth,
         // guns of the earlier levels (level 1: the pistol)
         startGuns: WEAPONS.slice(0, Math.max(1, levelIndex)).map(weapon => weapon.type),

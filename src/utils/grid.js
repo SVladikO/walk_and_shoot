@@ -86,6 +86,26 @@ export function createGrid({blockIds, cols = 16, rows = 8, stepX, stepY, fromX, 
             return {x: fromX + col * stepX + stepX / 2, y: fromY + row * stepY + stepY / 2};
         },
 
+        /** Free cells from minSteps to maxSteps walking steps away from `from` (BFS). */
+        cellsWithin(from, minSteps, maxSteps) {
+            const steps = new Map([[from, 0]]);
+            const queue = [from];
+            const result = [];
+            for (let i = 0; i < queue.length; i++) {
+                const cell = queue[i];
+                const d = steps.get(cell);
+                if (d >= minSteps) result.push(cell);
+                if (d >= maxSteps) continue;
+                grid.neighbors(cell).forEach(next => {
+                    if (!steps.has(next)) {
+                        steps.set(next, d + 1);
+                        queue.push(next);
+                    }
+                });
+            }
+            return result;
+        },
+
         neighbors(index) {
             const col = index % GRID_COLS;
             const row = Math.floor(index / GRID_COLS);

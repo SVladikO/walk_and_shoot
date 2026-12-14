@@ -51,14 +51,17 @@ const PALETTES = {
     [ENEMY_KIND.TIGER]: {
         default: {body: '#e8892f', marks: '#3a1d0c', muzzle: '#f6e9cf'},
         snow: {body: '#dcd8cf', marks: '#5b5650', muzzle: '#f7f5f0'},        // snow leopard
+        jungle: {body: '#d8a33a', marks: '#2b1a0b', muzzle: '#f3e4c0'},      // jaguar
     },
     [ENEMY_KIND.BEAR]: {
         default: {fur: '#6b4528', snout: '#a77a52', shine: 'rgba(255, 220, 170, 0.18)'},
         snow: {fur: '#f1eee6', snout: '#d6cfbf', shine: 'rgba(255, 255, 255, 0.5)'},  // polar bear
+        jungle: {fur: '#2c2623', snout: '#cbb79a', shine: 'rgba(255, 240, 220, 0.12)'},  // sloth bear
     },
     [ENEMY_KIND.ELEPHANT]: {
         default: {skin: '#8f8a86', ears: '#a29c97', tusk: '#f6e9cf'},
         snow: {skin: '#6b4a2f', ears: '#7d583a', tusk: '#f3ead8', hair: '#4a3120', bigTusks: true},  // mammoth
+        jungle: {skin: '#6f6a5e', ears: '#7e786b', tusk: '#efe4c8'},          // forest elephant, mud-dark
     },
 };
 
@@ -199,6 +202,10 @@ export function drawAnimal(ctx, unit) {
 
     ctx.rotate(unit.angle);
     ctx.scale(SIZE[kind], SIZE[kind]);
+    if (unit.sleeping) {
+        const breath = 1 + Math.sin(performance.now() / 700) * 0.025;   // slow breathing
+        ctx.scale(breath, breath * 1.02);
+    }
     draw(ctx, unit.walkPhase, false, colorsOf(unit));
 
     // claw / bite slash when attacking

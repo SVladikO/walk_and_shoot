@@ -239,9 +239,10 @@ export const MissionBanner = styled.button`
     text-align: left;
     cursor: pointer;
     color: ${colors.cream};
-    background: ${p => p.$theme === 'snow'
-        ? 'linear-gradient(100deg, #1f4e79, #3b82c4 60%, #9cc9ea)'
-        : `linear-gradient(100deg, ${colors.redDark}, ${colors.red} 60%, ${colors.brick})`};
+    background: ${p => ({
+        snow: 'linear-gradient(100deg, #1f4e79, #3b82c4 60%, #9cc9ea)',
+        jungle: 'linear-gradient(100deg, #1f3d1c, #3f6b2a 60%, #8fb257)',
+    })[p.$theme] || `linear-gradient(100deg, ${colors.redDark}, ${colors.red} 60%, ${colors.brick})`};
     border: 4px solid ${colors.cream};
     border-radius: 12px;
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);

@@ -260,12 +260,9 @@ export const CanvasBoard = styled.canvas`
 
 /** Map zoom buttons, bottom right over the board. */
 /** Bottom left: MENU and play/pause buttons. */
+/** Top right, next to the settings: back to the menu and play / pause. */
 export const GamePanel = styled.div`
     ${panel};
-    position: absolute;
-    left: 16px;
-    bottom: 16px;
-    z-index: 1;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -303,6 +300,16 @@ export const GamePanel = styled.div`
             height: 16px;
         }
     }
+`;
+
+/** Bottom center: the gun slots. */
+export const GunDockWrapper = styled.div`
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 1;
+    max-width: calc(100% - 140px);   // clear of the zoom panel in the bottom-right corner
 `;
 
 export const PausedLabel = styled.div`

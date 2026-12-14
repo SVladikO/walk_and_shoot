@@ -39,6 +39,7 @@ import {
     PausedLabel,
     HudBottleButton,
     LevelBanner,
+    GunDockWrapper,
     GameNotice,
     ResultStars,
     ResultTable,
@@ -72,7 +73,7 @@ import {getMissionLevel, getStars} from "../../utils/mission.data";
 import {missionUrl, URL} from "../../App";
 import {getEnemyGunTypes} from "../../utils/enemy";
 import {getRangeLevel, RANGE_TARGETS, TARGETS_PER_ROW} from "../../utils/range.data";
-import {GRENADE, MINE} from "../../utils/explosives";
+import {GRENADE, MINE, SHOCK_GRENADE, SHOCK_MINE} from "../../utils/explosives";
 
 /** Header damage tags of the explosives, worked out from their settings. */
 const GRENADE_STEPS = GRENADE.damageSteps || [[GRENADE.radius, GRENADE.damage]];
@@ -85,6 +86,14 @@ const MINE_DAMAGE_LABEL = `${MINE.damage}–${Math.round(MINE.damage / 2)} 💥`
 const MINE_DAMAGE_TITLE = `Mine damage: ${MINE.damage} in the middle, falling to ${Math.round(MINE.damage / 2)}`
     + ` at ${MINE.radius} px from it.`
     + ` You take ${MINE.selfDamage * 100}% if you are caught in it.`;
+
+const shockLabel = ({damageSteps}) => `${damageSteps[0][1]}–${damageSteps.at(-1)[1]} ⚡`;
+const shockTitle = (config, what) => `${config.label}: ${what} Lightning hits everyone within`
+    + ` ${config.radius} px: ` + config.damageSteps.map(([px, damage]) => `${damage} within ${px} px`).join(', ')
+    + `. Enemies stand stunned for ${config.stunTime / 1000} s. Walls are not hurt.`
+    + ` You take ${config.selfDamage * 100}% if you are caught in it.`;
+const SHOCK_GRENADE_TITLE = shockTitle(SHOCK_GRENADE, 'press Q to throw one at the mouse.');
+const SHOCK_MINE_TITLE = shockTitle(SHOCK_MINE, 'press C to put one under you. It goes off when an enemy steps on it.');
 
 /** The level to play, classic or mission, as game.start() expects it. */
 function useCurrentLevel(isRange) {
@@ -175,13 +184,14 @@ const PlayRoomPage = ({isRange = false}) => {
 
     return (
         <Wrapper>
-            <Header level={level}/>
+            <Header level={level} controlsDisabled={isUserDead || !!result}/>
             <CanvasBoardWrapper id="canvas_board_wrapper">
                 <CanvasBoard id="static_canvas_game_board"/>
                 <CanvasBoard id="canvas_game_board"/>
                 <ZoomControls/>
                 <Notice/>
-                <GameControls disabled={isUserDead || !!result}/>
+                <PausedNote disabled={isUserDead || !!result}/>
+                <GunDock level={level}/>
                 {level.isRange && <RangePanel runId={runId}/>}
                 {level.isMission && (
                     <LevelBanner key={runId}>
@@ -240,6 +250,7 @@ function useUserStats() {
     const [stats, setStats] = useState({
         health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null, targetsLeft: 0,
         healthBottles: 0, isHealing: false, boostSeconds: 0, ownedGuns: '', grenades: 0, mines: 0,
+        shockGrenades: 0, shockMines: 0,
     });
 
     useEffect(() => {
@@ -259,6 +270,8 @@ function useUserStats() {
                     ownedGuns: [...(game.ownedWeapons || [])].join(','),
                     grenades: game.grenadeCount || 0,
                     mines: game.mineCount || 0,
+                    shockGrenades: game.shockGrenadeCount || 0,
+                    shockMines: game.shockMineCount || 0,
                 };
                 const changed = Object.keys(next).some(key => next[key] !== prev[key]);
                 return changed ? next : prev;
@@ -302,6 +315,22 @@ const GrenadeIcon = () => (
     </svg>
 );
 
+const ShockGrenadeIcon = () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="9" y="1.5" width="6" height="4" fill="#9a9a8c" stroke={colors.bgDark} strokeWidth="1.2"/>
+        <ellipse cx="12" cy="14" rx="7.5" ry="8.5" fill="#2f5fae" stroke={colors.bgDark} strokeWidth="1.5"/>
+        <path d="M13.5 7 L9 15 H12 L10.5 21 L15.5 12.5 H12.5Z" fill="#cfe6ff"/>
+    </svg>
+);
+
+const ShockMineIcon = () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+        <ellipse cx="12" cy="14" rx="10.5" ry="6.5" fill="#2f4f86" stroke={colors.bgDark} strokeWidth="1.5"/>
+        <ellipse cx="12" cy="12.5" rx="5" ry="3" fill="#4f7fc4" stroke={colors.bgDark} strokeWidth="1.2"/>
+        <path d="M13 7 L10 12.5 H12.5 L11 17 L14.5 11 H12Z" fill="#cfe6ff"/>
+    </svg>
+);
+
 const MineIcon = () => (
     <svg viewBox="0 0 24 24" aria-hidden="true">
         <ellipse cx="12" cy="14" rx="10.5" ry="6.5" fill="#5b5f3a" stroke={colors.bgDark} strokeWidth="1.5"/>
@@ -310,25 +339,40 @@ const MineIcon = () => (
     </svg>
 );
 
-const Header = ({level}) => {
+/** Bottom center: the guns (number keys / click to switch). */
+const GunDock = ({level}) => {
+    const {weaponType, bulletAmount, ownedGuns} = useUserStats();
+    const levelGuns = level.isMission
+        ? new Set([...level.startGuns, ...getEnemyGunTypes(level.enemies)])
+        : null;
+    return (
+        <GunDockWrapper>
+            <GunList
+                weaponType={weaponType}
+                bulletAmount={bulletAmount}
+                ownedGuns={ownedGuns.split(',')}
+                levelGuns={levelGuns}
+            />
+        </GunDockWrapper>
+    );
+};
+
+const Header = ({level, controlsDisabled}) => {
     const dispatch = useDispatch();
     const {selectedLevel} = useSelector(state => state.app);
     const avatarRef = useRef(null);
     const {
-        health, maxHealth, bulletAmount, weaponType, targetsLeft, healthBottles, isHealing, boostSeconds, ownedGuns,
-        grenades, mines,
+        health, maxHealth, targetsLeft, healthBottles, isHealing, boostSeconds,
+        grenades, mines, shockGrenades, shockMines,
     } = useUserStats();
-    const levelGuns = level.isMission
-        ? new Set([...level.startGuns, ...getEnemyGunTypes(level.enemies)])
-        : null;
     const canDrink = healthBottles > 0 && !isHealing && health > 0 && health < maxHealth;
 
     useEffect(() => {
         const canvas = avatarRef.current;
         const dpr = window.devicePixelRatio || 1;
         canvas.width = canvas.height = 32 * dpr;
-        drawPortrait(canvas.getContext('2d'), 32 * dpr);
-    }, []);
+        drawPortrait(canvas.getContext('2d'), 32 * dpr, level.theme);
+    }, [level.theme]);
 
     return (
         <HeaderWrapper>
@@ -378,6 +422,22 @@ const Header = ({level}) => {
                     </ExplosiveCounter>
                     <ExplosiveDamage title={MINE_DAMAGE_TITLE}>{MINE_DAMAGE_LABEL}</ExplosiveDamage>
                 </ExplosiveColumn>
+                <ExplosiveColumn>
+                    <ExplosiveCounter $empty={!shockGrenades} title={SHOCK_GRENADE_TITLE}>
+                        <ShockGrenadeIcon/>
+                        <span>×{shockGrenades}</span>
+                        <kbd>Q</kbd>
+                    </ExplosiveCounter>
+                    <ExplosiveDamage title={SHOCK_GRENADE_TITLE}>{shockLabel(SHOCK_GRENADE)}</ExplosiveDamage>
+                </ExplosiveColumn>
+                <ExplosiveColumn>
+                    <ExplosiveCounter $empty={!shockMines} title={SHOCK_MINE_TITLE}>
+                        <ShockMineIcon/>
+                        <span>×{shockMines}</span>
+                        <kbd>C</kbd>
+                    </ExplosiveCounter>
+                    <ExplosiveDamage title={SHOCK_MINE_TITLE}>{shockLabel(SHOCK_MINE)}</ExplosiveDamage>
+                </ExplosiveColumn>
                 {boostSeconds > 0 && (
                     <BoostTimer title="Damage x2">
                         <BoltIcon/>
@@ -386,12 +446,7 @@ const Header = ({level}) => {
                 )}
             </LineGroup>
             <LineGroup>
-                <GunList
-                    weaponType={weaponType}
-                    bulletAmount={bulletAmount}
-                    ownedGuns={ownedGuns.split(',')}
-                    levelGuns={levelGuns}
-                />
+                <GameControls disabled={controlsDisabled}/>
                 <IconButton title="Settings" onClick={() => dispatch(openSettings())}>
                     <SettingsIcon/>
                 </IconButton>
@@ -417,28 +472,31 @@ const PlayIcon = () => (
 const GameControls = ({disabled}) => {
     const navigate = useNavigate();
     const dispatch = useDispatch();
-    const {isGamePaused, isShowSettings} = useSelector(state => state.app);
+    const {isGamePaused} = useSelector(state => state.app);
     // keep focus on the board: SPACE (reload) must not press these buttons
     const keepFocus = e => e.preventDefault();
 
     return (
-        <>
-            {isGamePaused && !isShowSettings && !disabled && <PausedLabel>PAUSED</PausedLabel>}
-            <GamePanel>
-                <button type="button" title="Back to the menu" onMouseDown={keepFocus}
-                        onClick={() => {
-                            dispatch(closeSettings());
-                            navigate(URL.MENU);
-                        }}>MENU</button>
-                <button type="button" title={isGamePaused ? 'Play' : 'Pause'} onMouseDown={keepFocus}
-                        disabled={disabled}
-                        aria-label={isGamePaused ? 'Play' : 'Pause'}
-                        onClick={() => dispatch(setIsGamePaused(!isGamePaused))}>
-                    {isGamePaused ? <PlayIcon/> : <PauseIcon/>}
-                </button>
-            </GamePanel>
-        </>
+        <GamePanel>
+            <button type="button" title="Back to the menu" onMouseDown={keepFocus}
+                    onClick={() => {
+                        dispatch(closeSettings());
+                        navigate(URL.MENU);
+                    }}>MENU</button>
+            <button type="button" title={isGamePaused ? 'Play' : 'Pause'} onMouseDown={keepFocus}
+                    disabled={disabled}
+                    aria-label={isGamePaused ? 'Play' : 'Pause'}
+                    onClick={() => dispatch(setIsGamePaused(!isGamePaused))}>
+                {isGamePaused ? <PlayIcon/> : <PauseIcon/>}
+            </button>
+        </GamePanel>
     );
+};
+
+/** "PAUSED" in the middle of the board. */
+const PausedNote = ({disabled}) => {
+    const {isGamePaused, isShowSettings} = useSelector(state => state.app);
+    return isGamePaused && !isShowSettings && !disabled ? <PausedLabel>PAUSED</PausedLabel> : null;
 };
 
 // keep focus on the board: W/A/S/D and SPACE must not go to the panel
