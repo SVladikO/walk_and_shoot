@@ -47,16 +47,11 @@ export function playBlast(ctx, out, t, big = 1) {
 }
 
 /**
- * The annoying one: a sad kazoo "wah-wah-wah-waaah" going down, a rubber squeak and a buzzer on top.
+ * The dud: a grenade that fails - a dry click, a weak "pff" and a short "pshhhh" hiss fading out.
  * Plays into `out` (already set for volume and distance) from time t.
  */
 export function playAnnoyingSound(ctx, out, t) {
-    [[392, 370], [370, 349], [349, 330], [330, 262]].forEach(([from, to], i) => {
-        const last = i === 3;
-        tone(ctx, out, {type: 'square', points: [[0, from], [last ? 0.7 : 0.2, to]], start: t + i * 0.24,
-            length: last ? 0.8 : 0.22, volume: 0.32, vibrato: last ? 14 : 6});
-    });
-    [0, 0.12, 0.26].forEach(d =>
-        tone(ctx, out, {type: 'triangle', points: [[0, 1800], [0.06, 2600], [0.1, 1500]], start: t + d, length: 0.1, volume: 0.3}));
-    tone(ctx, out, {type: 'sawtooth', points: [[0, 110], [0.5, 105]], start: t + 1.05, length: 0.5, volume: 0.28});
+    tone(ctx, out, {type: 'square', points: [[0, 1400], [0.02, 600]], start: t, length: 0.03, volume: 0.25});   // click
+    noise(ctx, out, {start: t + 0.05, length: 0.12, volume: 0.45, from: 900, to: 300, q: 0.7});                // pff
+    noise(ctx, out, {start: t + 0.1, length: 0.7, volume: 0.35, from: 5500, to: 2500, q: 0.5});                // pshhhh
 }

@@ -228,7 +228,7 @@ export function drawGrenade(ctx, grenade, now) {
 /** The name of the sound the grenade will go off with, small, under it on the ground. */
 function drawSoundName(ctx, grenade, x, y) {
     const text = grenade.oddSound ? 'Annoying honk'
-        : `${grenade.soundVariant} ${(grenade.shock ? ZAP_SOUNDS : GRENADE_SOUNDS)[grenade.soundVariant]?.name ?? ''}`;
+        : (grenade.shock ? ZAP_SOUNDS : GRENADE_SOUNDS)[grenade.soundVariant]?.name ?? '';   // '#2 Pressure wave'
     ctx.save();
     ctx.font = `bold 12px 'Oswald', Impact, sans-serif`;
     ctx.textAlign = 'center';

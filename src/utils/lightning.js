@@ -162,7 +162,11 @@ export function playThunderSound() {
     const out = ctx.createGain();
     out.gain.value = Math.min(1, level / 5);
     out.connect(ctx.destination);
-    const t = ctx.currentTime + 0.01;
+    playThunder(ctx, out, ctx.currentTime + 0.01);
+}
+
+/** The thunder itself into `out` from time t. */
+export function playThunder(ctx, out, t) {
     noise(ctx, out, {start: t, length: 0.18, volume: 0.9, from: 6000, to: 2500, q: 0.5});    // crack
     noise(ctx, out, {start: t + 0.05, length: 0.35, volume: 0.7, from: 1500, to: 300, q: 0.6});
     tone(ctx, out, {points: [[0, 90], [0.6, 35]], start: t + 0.05, length: 0.9, volume: 0.8});  // boom

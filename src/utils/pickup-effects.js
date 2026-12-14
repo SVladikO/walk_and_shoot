@@ -105,7 +105,11 @@ function playPickupSound(kind) {
     const out = ctx.createGain();
     out.gain.value = Math.min(1, level / 5) * 0.6;
     out.connect(ctx.destination);
-    const t = ctx.currentTime + 0.01;
+    playPickupChime(ctx, out, ctx.currentTime + 0.01, kind);
+}
+
+/** The chime itself into `out` from time t. kind: a BOTTLE type or 'GUN'. */
+export function playPickupChime(ctx, out, t, kind) {
     const notes = kind === BOTTLE.HEALTH ? [660, 880, 1320] : kind === 'GUN' ? [440, 660] : [520, 780, 1040];
     notes.forEach((f, i) =>
         tone(ctx, out, {type: 'triangle', points: [[0, f]], start: t + i * 0.07, length: 0.12, volume: 0.25}));

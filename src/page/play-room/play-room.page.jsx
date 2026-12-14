@@ -514,6 +514,8 @@ const RANGE_TOGGLES = [
  * go to a row and shoot; each kill shows what it took.
  */
 const RangePanel = ({runId}) => {
+    const navigate = useNavigate();
+    const dispatch = useDispatch();
     const [isOpen, setIsOpen] = useState(true);
     const [row, setRow] = useState(0);
     const [options, setOptions] = useState({fightBack: false, god: true, infiniteAmmo: true, autoRespawn: true});
@@ -573,6 +575,11 @@ const RangePanel = ({runId}) => {
             <RangeActions>
                 <button type="button" data-primary onMouseDown={keepFocus} onClick={() => game.respawnRangeTargets()}
                         title="Every target back, at full health">RESPAWN ALL</button>
+                <button type="button" onMouseDown={keepFocus} title="Leave the shooting range, back to the menu"
+                        onClick={() => {
+                            dispatch(closeSettings());
+                            navigate(URL.MENU);
+                        }}>EXIT RANGE</button>
             </RangeActions>
             <RangeChips>
                 {RANGE_TOGGLES.map(({key, label}) => (

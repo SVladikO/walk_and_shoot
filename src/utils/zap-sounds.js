@@ -76,7 +76,7 @@ const crack = (ctx, out, t, volume = 0.9) =>
 
 export const ZAP_SOUNDS = [
     {
-        name: 'Tesla coil',
+        name: '#0 Tesla coil',
         about: 'high harsh square buzz, fast flutter',
         play(ctx, out, t) {
             playBlast(ctx, out, t, 0.9);
@@ -87,7 +87,7 @@ export const ZAP_SOUNDS = [
         },
     },
     {
-        name: 'Arc welder',
+        name: '#1 Arc welder',
         about: 'frying sizzle, dense sparks, bang under it',
         play(ctx, out, t) {
             playBlast(ctx, out, t, 1);

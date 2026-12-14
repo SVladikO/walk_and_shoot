@@ -155,6 +155,14 @@ export default function MenuPage() {
                         <span>SHOOTING RANGE</span>
                         <em>Try any gun on any enemy and see how many hits each kill takes.</em>
                     </MissionBanner>
+                    <MissionBanner
+                        style={{background: 'linear-gradient(100deg, #14292b, #2b2440 60%, #6b4f7a)'}}
+                        onClick={() => navigate(URL.SOUNDS)}
+                    >
+                        <small>LISTEN · EVERY SOUND</small>
+                        <span>SOUND CHECK</span>
+                        <em>Play every gun, animal, grenade and pickup sound by its number.</em>
+                    </MissionBanner>
                 </MissionBanners>
 
                 <SectionHeader><h2>CHOOSE LEVEL</h2></SectionHeader>
