@@ -356,7 +356,7 @@ const Header = ({level}) => {
                     title={isHealing
                         ? 'Healing... any damage stops it'
                         : healthBottles > 0
-                            ? 'Drink a health bottle: health refills in a few seconds'
+                            ? 'Drink a health bottle (E): health refills in a few seconds'
                             : 'No health bottles. Find them on the map'}
                 >
                     <BottleIcon/>

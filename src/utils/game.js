@@ -13,6 +13,7 @@ import {createLightning, drawLightning, drawLightningScorch, LIGHTNING_DAMAGE_SH
 import {Critter, CRITTER_KINDS, Critters, drawCritter, drawCritterBar, drawDeadCritter} from "./critters";
 import {ChunkedLayer} from "./map-chunks";
 import {DamageNumbers} from "./damage-numbers";
+import {createPickupEffect, drawPickupEffect, PICKUP_EFFECT_TIME} from "./pickup-effects";
 import {createGifts, drawGift, GIFT, GIFT_HEAL_SHARE, isInGiftZone, rollGift} from "./mystery-gift";
 import {DOOR_APPEAR_TIME, drawExitDoor, drawExitLabel, drawExitPointer, drawTeleport, isInExitDoor, TELEPORT_TIME} from "./exit-door";
 import {playAnimalSound} from "./animal-sounds";
@@ -27,6 +28,8 @@ import {
     drawPickupText,
     dropLoot,
     getBottleAt,
+    getBottlesToAutoTake,
+    AUTO_PICKUP_REACH,
     HEAL_SPEED,
     isInReach,
 } from "./pickups";
@@ -222,6 +225,7 @@ class Game {
             ? {...this.grid.center(level.exitIndex), width: this.grid.stepX, height: this.grid.stepY}
             : null;
         this.teleport = null;           // {at, x, y} while the player is teleporting out
+        this.lastTargetDeath = null;    // {x, y} where the last gangster fell: the exit door rises there
         // Mystery gifts in blue zones: health, grenades, a mine or a lightning curse.
         this.gifts = level.isRange ? [] : createGifts(this.grid, this.grid.cellOf(this.user.x, this.user.y),
             [level.exitIndex, ...(level.healthIds || []), ...(level.damageIds || [])]);
@@ -235,6 +239,7 @@ class Game {
         this.explosions = [];
         this.lightnings = [];           // strikes of the cursed mystery gift
         this.damageNumbers.reset();
+        this.pickupEffects = [];        // items flying into the player as he takes them
         this.pendingStrikes = [];       // second lightning strikes still to come: {at (play time), damage}
         this.notice = null;             // short HUD message {id, text}, e.g. after a lightning strike
         this.hitMarks = [];             // directions the player was hit from: {angle, at}
@@ -573,6 +578,22 @@ class Game {
         if (!bottle || !isInReach(bottle, this.user) || this.user.isDead()) {
             return false;
         }
+        this.takeBottle(bottle);
+        return true;
+    }
+
+    /** Health bottles, grenades, mines and dropped guns are taken just by walking up to them. */
+    autoTakeBottles() {
+        if (!this.user || this.user.isDead() || this.teleport) return;
+        getBottlesToAutoTake(this.bottles, this.user).forEach(bottle => this.takeBottle(bottle));
+        // a dropped gun by a body too
+        this.droppedGuns
+            .filter(gun => Math.hypot(gun.x - this.user.x, gun.y - this.user.y) <= AUTO_PICKUP_REACH)
+            .forEach(gun => this.takeGun(gun));
+    }
+
+    takeBottle(bottle) {
+        this.pickupEffects.push(createPickupEffect(bottle, performance.now()));
         bottle.taken = true;
         bottle.takenAt = performance.now();
         if (bottle.type === BOTTLE.DAMAGE) {
@@ -585,7 +606,6 @@ class Game {
             this.carriedHealthBottles += bottle.count || 1;
         }
         if (bottle.type === BOTTLE.HEALTH || bottle.type === BOTTLE.DAMAGE) this.stats.bottles += 1;
-        return true;
     }
 
     /**
@@ -615,11 +635,17 @@ class Game {
         if (!gun || !isInReach(gun, this.user) || this.user.isDead()) {
             return false;
         }
+        this.takeGun(gun);
+        return true;
+    }
+
+    /** Take a dropped gun: it is yours and in your hands, with the fly-in animation and sound. */
+    takeGun(gun) {
         this.droppedGuns = this.droppedGuns.filter(item => item !== gun);
         this.ownedWeapons.add(gun.weapon.type);
         this.user.setWeapon(gun.weapon);
         this.gunPickup = {name: gun.weapon.name, at: performance.now()};
-        return true;
+        this.pickupEffects.push(createPickupEffect(gun, performance.now()));
     }
 
     /**
@@ -867,7 +893,7 @@ class Game {
 
     /** Pop a damage number over everyone who lost health since the last look. */
     scanDamage(now) {
-        this.damageNumbers.scan([this.user, ...this.enemies, ...this.critters.list], now, this.user);
+        this.damageNumbers.scan([this.user, ...this.enemies, ...this.critters.list], now);
     }
 
     /** The player stepped into a blue zone: open the mystery gift. */
@@ -898,6 +924,10 @@ class Game {
             gift.text = '⚡ CURSED!';
             this.strikeLightning();
         }
+        // what was inside flies out of the box into the player
+        const item = {[GIFT.HEALTH]: {type: BOTTLE.HEALTH}, [GIFT.GRENADES]: {type: BOTTLE.GRENADE},
+            [GIFT.MINE]: {type: BOTTLE.MINE}}[gift.type];
+        if (item) this.pickupEffects.push(createPickupEffect({...item, count: 1, x: gift.x, y: gift.y}, now));
     }
 
     /** Second strikes whose time has come (play time: a pause holds them). */
@@ -1031,6 +1061,7 @@ class Game {
         this.updateExplosives(now);
         this.updatePendingStrikes();
         this.updateGifts(now);
+        this.autoTakeBottles();
 
         this.enemies.forEach(enemy => {
             if (enemy.frozenUntil > now) return;   // frozen by plasma: no moving, turning or shooting
@@ -1049,6 +1080,7 @@ class Game {
             const {x: userX, y: userY} = this.user;
             this.addMapDecal(around(enemy.x, enemy.y, 160), ctx => enemy.render(userX, userY, ctx));
             this.bodies.push({x: enemy.x, y: enemy.y});
+            if (enemy.isTarget) this.lastTargetDeath = {x: enemy.x, y: enemy.y};
             if (enemy.isAnimal) playAnimalSound('die', enemy.sprite, enemy.x, enemy.y);
             if (this.level.isMission) this.dropGun(enemy);
             if (!enemy.isAnimal && !this.range) this.bottles.push(...dropLoot(enemy));   // bottle, grenades, mine
@@ -1137,6 +1169,8 @@ class Game {
         }
         this.flyBullets.forEach(bullet => bullet.render());
         this.grenades.forEach(grenade => drawGrenade(this.ctx, grenade, now));
+        this.pickupEffects = this.pickupEffects.filter(effect => now - effect.at < PICKUP_EFFECT_TIME);
+        this.pickupEffects.forEach(effect => drawPickupEffect(this.ctx, effect, this.user, now));
 
         if (!this.user.isDead()) {
             if (!this.range) {   // the shooting range shows everything: no view cone, no shadows
@@ -1201,8 +1235,15 @@ class Game {
         if (this.level.isMission && !this.user.isDead() && this.isExitOpen()) {
             if (!this.exitDoor) {
                 this.completeLevel();
-            } else if (this.exitDoor.appearedAt && isInExitDoor(this.exitDoor, this.user.x, this.user.y)) {
-                this.teleport = {at: now, x: this.exitDoor.x, y: this.exitDoor.y};
+            } else if (this.exitDoor.appearedAt && this.getDoorAppear(now) >= 1) {
+                const door = this.exitDoor;
+                const inside = isInExitDoor(door, this.user.x, this.user.y);
+                // standing on the spot when the door rose: step out and back in to leave
+                if (door.waitForLeave) {
+                    if (!inside) door.waitForLeave = false;
+                } else if (inside) {
+                    this.teleport = {at: now, x: door.x, y: door.y};
+                }
             }
         }
     }
@@ -1215,7 +1256,13 @@ class Game {
     updateExitDoor(now) {
         const door = this.exitDoor;
         if (!door || door.appearedAt || !this.isExitOpen()) return;
+        // on the body of the last gangster (the far spot of the map if none fell, e.g. one walked off)
+        if (this.lastTargetDeath) {
+            door.x = this.lastTargetDeath.x;
+            door.y = this.lastTargetDeath.y;
+        }
         door.appearedAt = now;
+        door.waitForLeave = isInExitDoor(door, this.user.x, this.user.y);
         const isLast = this.level.levelIndex + 1 >= this.level.levelCount;
         this.notice = {id: now, icon: '🚪', text: `All gangsters down: the ${isLast ? 'MISSION EXIT' : 'NEXT LEVEL'} door is open!`};
     }
@@ -1269,6 +1316,8 @@ class Game {
                 self.throwGrenade();
             } else if (e.code === 'KeyF') {
                 self.placeMine();
+            } else if (e.code === 'KeyE') {
+                self.drinkHealthBottle();     // same as the bottle button in the HUD
             }
             const weapon = e.key === '0' ? WEAPONS[9] : WEAPONS[Number(e.key) - 1];
             if (weapon) {

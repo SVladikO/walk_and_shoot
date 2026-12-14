@@ -1,5 +1,6 @@
 /**
- * Bottles on the ground. Click a bottle while standing close to it to take it.
+ * Bottles on the ground. Health bottles, grenades and mines (and dropped guns) are taken by walking up to them
+ * (AUTO_PICKUP_REACH); a damage bottle is clicked while standing close to it (PICKUP_REACH).
  *   HEALTH - goes to your bag (HUD, next to the health bar). Click it there to drink:
  *            health refills over time, HEAL_SPEED of max health per second.
  *            Any damage while healing stops the effect.
@@ -11,6 +12,7 @@ import {FONT_FAMILY} from './theme';
 
 export const PICKUP_REACH = 110;   // px - how close the player must be to take a bottle
 const CLICK_RADIUS = 26;           // px - clickable area around the bottle
+export const AUTO_PICKUP_REACH = 55;   // px - health bottles, grenades and mines are taken this close
 
 export const BOTTLE = {
     HEALTH: 'HEALTH',
@@ -75,6 +77,17 @@ export function getBottleAt(bottles, x, y) {
     return bottles.find(bottle => !bottle.taken && Math.hypot(bottle.x - x, bottle.y - y) <= CLICK_RADIUS);
 }
 
+/** Taken just by walking up to it (not the damage bottle: you choose when to start the boost). */
+export function isAutoPickup(bottle) {
+    return bottle.type !== BOTTLE.DAMAGE;
+}
+
+/** Auto-pickup bottles the player stands close enough to take. */
+export function getBottlesToAutoTake(bottles, user) {
+    return bottles.filter(bottle => !bottle.taken && isAutoPickup(bottle)
+        && Math.hypot(bottle.x - user.x, bottle.y - user.y) <= AUTO_PICKUP_REACH);
+}
+
 export function isInReach(bottle, user) {
     return Math.hypot(bottle.x - user.x, bottle.y - user.y) <= PICKUP_REACH;
 }
@@ -137,7 +150,7 @@ export function drawHealing(ctx, user, now) {
     ctx.restore();
 }
 
-function drawBottle(ctx, {x, y, type, count}, now, inReach) {
+export function drawBottle(ctx, {x, y, type, count}, now, inReach) {
     const look = LOOK[type];
     const bob = Math.sin(now / 300 + x) * 2;
     ctx.save();

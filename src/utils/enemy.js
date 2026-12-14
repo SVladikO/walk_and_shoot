@@ -178,13 +178,13 @@ export const ENEMY_KINDS = {
         ...ANIMAL, label: 'Tiger', health: 35, footprint: FOOTPRINT.TIGER,
         fov: VIEW_ANGLE, viewDistance: 380, turnTime: 0.5, hitRadius: 24,
         patrolSpeed: 0.6, chaseSpeed: 1.25, damage: 20, attackRate: 700, reach: 46,
-        aggroRadius: 80,
+        aggroRadius: 160,
     },
     [ENEMY_KIND.BEAR]: {
         ...ANIMAL, label: 'Bear', health: 65, footprint: FOOTPRINT.BEAR,
         fov: VIEW_ANGLE, viewDistance: 300, turnTime: 1, hitRadius: 28,
         patrolSpeed: 0.45, chaseSpeed: 0.9, damage: 25, attackRate: 1000, reach: 50,
-        aggroRadius: 160,
+        aggroRadius: 320,
     },
     [ENEMY_KIND.ELEPHANT]: {
         ...ANIMAL, label: 'Elephant', health: 70, footprint: FOOTPRINT.ELEPHANT,
@@ -197,11 +197,11 @@ export const ENEMY_KINDS = {
 // Animals of the north: copies of the desert animals with their own look (sprite + palette).
 ENEMY_KINDS[ENEMY_KIND.SNOW_LEOPARD] = {
     ...ENEMY_KINDS[ENEMY_KIND.TIGER], label: 'Snow leopard', sprite: ENEMY_KIND.TIGER, palette: 'snow',
-    aggroRadius: 160, footprint: FOOTPRINT.SNOW_LEOPARD,
+    aggroRadius: 320, footprint: FOOTPRINT.SNOW_LEOPARD,
 };
 ENEMY_KINDS[ENEMY_KIND.POLAR_BEAR] = {
     ...ENEMY_KINDS[ENEMY_KIND.BEAR], label: 'Polar bear', sprite: ENEMY_KIND.BEAR, palette: 'snow', health: 75,
-    aggroRadius: 240, footprint: FOOTPRINT.POLAR_BEAR,
+    aggroRadius: 480, footprint: FOOTPRINT.POLAR_BEAR,
 };
 ENEMY_KINDS[ENEMY_KIND.MAMMOTH] = {
     ...ENEMY_KINDS[ENEMY_KIND.ELEPHANT], label: 'Mammoth', sprite: ENEMY_KIND.ELEPHANT, palette: 'snow', health: 75,

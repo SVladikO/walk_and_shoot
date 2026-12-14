@@ -14,7 +14,7 @@ import {SNOW_LEVELS} from './mission-snow.data';
  *   .  free ground
  *   #  wall block
  *   U  player start
- *   H  health bottle (click it when close: health back to full)
+ *   H  health bottle (taken when you walk up to it, drink it from the HUD)
  *   D  damage bottle (click it when close: x2 damage for 20s)
  *   any other letter: an enemy described in `units` of that level.
  *
@@ -28,7 +28,7 @@ import {SNOW_LEVELS} from './mission-snow.data';
  *
  * Guns: there are 10 guns (WEAPONS in gun.js, weakest first) and level N brings gun N.
  * You start level N with guns 1..N-1. The gangsters there carry gun N-1 and the new gun N:
- * kill one with the new gun and click his dropped gun when close to take it.
+ * kill one with the new gun and walk up to his dropped gun to take it.
  */
 const {
     PISTOL, REVOLVER, AK47, SHOTGUN, MACHINE_GUN, FLAMER, PLASMA, SNIPER, ROCKETEER, LASER, BOSS,
@@ -475,8 +475,8 @@ function addHorizontalCuts(map) {
 }
 
 /**
- * Where the exit door goes: the free ground cell farthest (by walking) from the player start,
- * so the player crosses the whole map to leave.
+ * Spare spot for the exit door: the free ground cell farthest (by walking) from the player start.
+ * The door normally rises where the last gangster fell; this is used only when none fell there.
  */
 function findExitIndex(map, startIndex) {
     const cols = map[0].length;
