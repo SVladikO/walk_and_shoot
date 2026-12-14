@@ -12,6 +12,7 @@ import {playExplosionSound} from "./explosion-sound";
 import {createLightning, drawLightning, drawLightningScorch, LIGHTNING_DAMAGE_SHARE, LIGHTNING_SECOND_DELAY, LIGHTNING_TIME, playThunderSound} from "./lightning";
 import {Critter, CRITTER_KINDS, Critters, drawCritter, drawCritterBar, drawDeadCritter} from "./critters";
 import {ChunkedLayer} from "./map-chunks";
+import {DamageNumbers} from "./damage-numbers";
 import {createGifts, drawGift, GIFT, GIFT_HEAL_SHARE, isInGiftZone, rollGift} from "./mystery-gift";
 import {DOOR_APPEAR_TIME, drawExitDoor, drawExitLabel, drawExitPointer, drawTeleport, isInExitDoor, TELEPORT_TIME} from "./exit-door";
 import {playAnimalSound} from "./animal-sounds";
@@ -92,6 +93,7 @@ class Game {
         this.onUserDied = onUserDied;
         this.footprints = new Footprints();
         this.critters = new Critters();   // raccoons, wolves and rats living on the map
+        this.damageNumbers = new DamageNumbers();   // "-12" floating over whoever got hurt
         this.isUserControlBulletDirection = isUserControlBulletDirection;
         this.isBigBulletsImageEnabled = isBigBulletsImageEnabled;
         this.isVisibleAllEnemy = isVisibleAllEnemy;
@@ -232,6 +234,7 @@ class Game {
         this.isHealing = false;
         this.explosions = [];
         this.lightnings = [];           // strikes of the cursed mystery gift
+        this.damageNumbers.reset();
         this.pendingStrikes = [];       // second lightning strikes still to come: {at (play time), damage}
         this.notice = null;             // short HUD message {id, text}, e.g. after a lightning strike
         this.hitMarks = [];             // directions the player was hit from: {angle, at}
@@ -862,6 +865,11 @@ class Game {
         playThunderSound();
     }
 
+    /** Pop a damage number over everyone who lost health since the last look. */
+    scanDamage(now) {
+        this.damageNumbers.scan([this.user, ...this.enemies, ...this.critters.list], now, this.user);
+    }
+
     /** The player stepped into a blue zone: open the mystery gift. */
     updateGifts(now) {
         const user = this.user;
@@ -1034,6 +1042,7 @@ class Game {
                 enemy.move();
             }
         });
+        this.scanDamage(now);   // before the dead are taken away
         // Render dead enemies to static board
         this.enemies.forEach(enemy => {
             if (!enemy.isDead()) return;
@@ -1053,6 +1062,7 @@ class Game {
 
         // Raccoons, wolves, rats
         this.critters.update(now);
+        this.scanDamage(now);   // bites of this frame, before dead critters are taken away
         this.critters.takeDead().forEach(critter => {
             this.addMapDecal(around(critter.x, critter.y, critter.radius * 3 + 20), ctx => drawDeadCritter(ctx, critter));
             playAnimalSound('die', critter.kind, critter.x, critter.y);
@@ -1165,6 +1175,10 @@ class Game {
             .filter(critter => this.range || critter.isShot)
             .forEach(critter => drawCritterBar(this.ctx, critter));
         this.user.renderBars(this.ctx);
+        const shownUnits = new Set([this.user, ...visibleEnemies, ...visibleCritters]);
+        // the dead are gone from the lists: their numbers show where the body lies
+        this.damageNumbers.draw(this.ctx, now, unit => shownUnits.has(unit)
+            || (unit.isDead() && this.isOnScreen(unit.x, unit.y)));
 
         showGameOver(this);
 

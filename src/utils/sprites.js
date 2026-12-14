@@ -972,6 +972,7 @@ export function drawUnitBars(ctx, unit, {showAmmoText, showAmmoBar = true, offse
     const health = Math.min(1, Math.max(0, unit.health / unit.maxHealth));
     const ammo = Math.min(1, Math.max(0, unit.bulletAmount / unit.weapon.reloadBulletAmount));
     const healthLeft = Math.max(0, Math.ceil(unit.health));
+    unit.barTop = y - pad;   // damage numbers float up from here
 
     ctx.save();
     roundRect(ctx, x - pad, y - pad, width + pad * 2, barsHeight + pad * 2, 3);
