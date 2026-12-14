@@ -229,7 +229,7 @@ class Game {
         this.camY = 0;
         this.footprints.clear();
         this.theme = level.theme || 'desert';
-        loadStepSounds(this.theme);     // footsteps of the mission's land: sand, snow or earth
+        loadStepSounds(this.theme);     // footsteps of the mission's land: snow or earth
         this.footprints.color = {snow: '#3f5a78', jungle: '#2b3a16'}[this.theme] || '#5a2e12';
         this.bodies = [];               // dead units other enemies can find
         this.stats = {shots: 0, hits: 0, kills: 0, animals: 0, bottles: 0};
@@ -259,7 +259,7 @@ class Game {
             const bounds = around(print.x, print.y, 30);
             if (unit === this.user) {
                 this.mapLayer.addDecal(bounds, ctx => drawPrint(ctx, print, color));
-                playStepSound(unit.x, unit.y, 0.25);   // the player hears own steps (sand, snow or earth), 4 times quieter
+                playStepSound(unit.x, unit.y, 0.25);   // the player hears own steps, 4 times quieter
             } else {
                 this.enemyPrints.addDecal(bounds, ctx => drawPrint(ctx, print, color));
                 // an enemy soldier's steps: the same sound, heard only within ENEMY_STEP_HEAR_DISTANCE

@@ -1,10 +1,8 @@
 /**
  * Footstep sounds of units, made in code (no sound files): each mission's land sounds different under the feet.
- * The steps are light and quick, short and dry:
- *  - desert: land - people walk on hard desert ground, so it is the land step (the sand scuff is not used),
- *  - snow:   snow - a light crunch with a little squeak,
- *  - jungle: land - a soft tap and a crackle of dry leaves.
- * Hear them on the sound check page (/sounds, IDs 501-503).
+ *  - desert and jungle: land - a soft tap and a crackle of dry leaves,
+ *  - snow: snow - an icy crust breaking: a sharp crack, then the soft snow under it.
+ * Hear them on the sound check page (/sounds, IDs 501-502).
  *
  * loadStepSounds(theme) builds the steps of the mission's land when a level starts (game.js).
  * Steps play on each footprint (game.js, footprints.onPrint): the player's own, and enemy soldiers'
@@ -13,11 +11,11 @@
 import {game} from './game';
 import {getAudio} from './animal-sounds';
 
-export const STEP_SURFACE = {SAND: 'sand', SNOW: 'snow', LAND: 'land'};
+export const STEP_SURFACE = {SNOW: 'snow', LAND: 'land'};
 
 /** The ground under the feet in each mission's land (level.theme). */
 const SURFACE_OF_THEME = {
-    desert: STEP_SURFACE.LAND,   // people's boots on desert ground: the land step, not the sand scuff
+    desert: STEP_SURFACE.LAND,   // boots on hard desert ground
     snow: STEP_SURFACE.SNOW,
     jungle: STEP_SURFACE.LAND,
 };
@@ -56,13 +54,12 @@ function normalize(data, volume) {
 
 /**
  * A step from parts, all optional. A step is two touches: the heel, then the toe a little later and softer.
- *  - grains: {density, gain, attack, decay, hp, lp} - noise made of separate grains (sand hiss, snow crunch),
+ *  - grains: {density, gain, attack, decay, hp, lp} - noise made of separate grains (snow crunch, gravel),
  *  - thud: {pitch, gain, decay, lp} - the low body of the boot hitting the ground,
- *  - squeak: {freq, gain} - the squeal of packed snow, on the toe,
  *  - rustle: {density, gain, hp, at, decay} - leaves and twigs after the step,
  *  - toe: {at, gain} - when the toe touches (s, plus a little random) and how loud against the heel.
  */
-function stepOf({length, toe = {at: 0.08, gain: 0.6}, grains, thud, squeak, rustle, volume = 0.75}) {
+function stepOf({length, toe = {at: 0.08, gain: 0.6}, grains, thud, rustle, volume = 0.75}) {
     return {
         length,
         make(data, sr, rnd) {
@@ -88,13 +85,6 @@ function stepOf({length, toe = {at: 0.08, gain: 0.6}, grains, thud, squeak, rust
                     return ((rnd() * 2 - 1) * 0.5 + Math.sin(2 * Math.PI * pitch * t)) * thud.gain * touch(t, 0.004, thud.decay);
                 }), part => lowPass(part, sr, thud.lp));
             }
-            if (squeak) {
-                const freq = squeak.freq * (0.8 + rnd() * 0.4);
-                add(Float32Array.from({length: n}, (_, i) => {
-                    const t = i / sr;
-                    return Math.sin(2 * Math.PI * freq * t * (1 + 0.15 * t)) * squeak.gain * envelope(t, toeAt, 0.02, 0.035);
-                }), () => {});
-            }
             if (rustle) add(Float32Array.from({length: n}, (_, i) =>
                 (rnd() < rustle.density ? rnd() * 2 - 1 : 0) * rustle.gain * envelope(i / sr, rustle.at, 0.02, rustle.decay)
             ), part => highPass(part, sr, rustle.hp));
@@ -105,13 +95,10 @@ function stepOf({length, toe = {at: 0.08, gain: 0.6}, grains, thud, squeak, rust
 
 /** How each surface sounds: {length, make(data, sampleRate, rnd)} that writes one step into `data`. */
 const SURFACES = {
-    // Sand: a short scuff of grains.
-    [STEP_SURFACE.SAND]: stepOf({length: 0.16, toe: {at: 0.05, gain: 0.5},
-        grains: {density: 0.4, gain: 1, attack: 0.008, decay: 0.03, hp: 1200, lp: 6000}}),
-    // Snow: sparse sharp cracks of crystals and a little squeak on the toe.
-    [STEP_SURFACE.SNOW]: stepOf({length: 0.2, toe: {at: 0.06, gain: 0.6},
-        grains: {density: 0.1, gain: 1.2, attack: 0.005, decay: 0.04, hp: 1800, lp: 9000},
-        squeak: {freq: 1500, gain: 0.15}}),
+    // Snow: an icy crust breaking - a sharp crack, then the soft snow under it.
+    [STEP_SURFACE.SNOW]: stepOf({length: 0.3, toe: {at: 0.08, gain: 0.5},
+        grains: {density: 0.05, gain: 2, attack: 0.002, decay: 0.02, hp: 2500, lp: 10000},
+        rustle: {density: 0.5, gain: 0.35, hp: 600, at: 0.03, decay: 0.07}}),
     // Land: a soft tap on earth and a crackle of dry leaves.
     [STEP_SURFACE.LAND]: stepOf({length: 0.2, toe: {at: 0.05, gain: 0.4},
         thud: {pitch: 110, gain: 0.5, decay: 0.015, lp: 600},
@@ -150,9 +137,6 @@ export function loadStepSounds(theme) {
     const ctx = getAudio();
     if (ctx) buildStepSounds(ctx, current);
 }
-
-/** The surface whose steps are loaded now (null before the first level). */
-export const loadedStepSurface = () => current;
 
 /** One step from `buffers` into `out` at time t, a little different every time. */
 function playStep(ctx, out, buffers, t) {

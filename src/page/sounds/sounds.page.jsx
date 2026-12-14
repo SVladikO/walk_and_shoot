@@ -99,11 +99,11 @@ const GROUPS = [
     {
         title: 'Footsteps (as loud as the player\'s own steps)',
         sounds: [
-            synthSound(501, 'Sand steps: a short scuff of sand', 'Not used',
-                (ctx, out, t) => playStepWalk(ctx, out, t, STEP_SURFACE.SAND), STEP_LOUDNESS * 0.25),
-            synthSound(502, 'Snow steps: a light crunch with a little squeak', 'Player walking in snow missions',
+            synthSound(501, 'Snow steps: an icy crust breaking, a sharp crack, then soft snow',
+                'Player and enemy soldiers walking in snow missions',
                 (ctx, out, t) => playStepWalk(ctx, out, t, STEP_SURFACE.SNOW), STEP_LOUDNESS * 0.25),
-            synthSound(503, 'Land steps: a soft tap and a crackle of dry leaves', 'Player walking in desert and jungle missions',
+            synthSound(502, 'Land steps: a soft tap and a crackle of dry leaves',
+                'Player and enemy soldiers walking in desert and jungle missions',
                 (ctx, out, t) => playStepWalk(ctx, out, t, STEP_SURFACE.LAND), STEP_LOUDNESS * 0.25),
         ],
     },
