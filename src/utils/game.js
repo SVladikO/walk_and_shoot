@@ -3,13 +3,14 @@ import {getUser} from "./constructors";
 import {getScreen} from './screen';
 import {themedSkin} from "./sprites";
 import {drawFog, drawHazardDeath, drawSinking, SINK_TIME} from "./terrain-sprites";
+import {loadStepSounds, playStepSound} from "./step-sounds";
 import {HAZARD} from "./types";
 
 import {BLAST_TIME, createBlast, drawBlast, drawArena, drawBlockDamage, drawLayerInSight, drawHitMarks, drawBurning, drawDroppedGun, drawFrozen, drawHearingArea, drawHiddenArea, drawScorch, drawSoundWave, drawWeaponRange} from "./sprites";
 import {getWeaponByType, weapon_gun4, WEAPONS} from "./gun";
 import {UNIT_TYPE} from "./types";
 import {createGrid} from "./grid";
-import {createMissionEnemies, Enemy, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
+import {createArrivingAnimal, createMissionEnemies, Enemy, HEAR_STEPS_DISTANCE, isStepping, VIEW_ANGLE} from "./enemy";
 import {
     getBiteText,
     getRangeMineSpots,
@@ -62,6 +63,8 @@ import {
 } from "./explosives";
 
 const OWN_FOG_ALPHA = 0.7;   // fog over the patch the player hides in: he still makes himself out under it
+const ANIMAL_ARRIVE_TIME = [30000, 60000];   // ms of play between two big animals coming from outside the map
+const rand = (min, max) => min + Math.random() * (max - min);
 const STARTLE_GAP = 60;      // px past the edge of a blast: animals and critters there wake up, then attack or run
 
 /** What the GAME OVER popup says after a hazard. */
@@ -71,9 +74,11 @@ const HAZARD_DEATH_TEXT = {
     [HAZARD.SWAMP]: 'Sucked into the swamp',
 };
 
-const distanceFromBorder = 70;
+const SCREEN_MARGIN = 70;              // px left around the map when the screen is cut into cells
+const distanceFromBorder = SCREEN_MARGIN * 3;   // px of empty land around the map: animals walk there, come from there
 const PLASMA_FREEZE_TIME = weapon_gun4.freezeTime;
 const HIT_MARK_TIME = 1500;  // ms a hit direction mark stays around the player
+const ENEMY_STEP_HEAR_DISTANCE = 50;   // px - the player hears an enemy soldier's steps only this close
 const BLOCK_HEALTH = 120;  // wall health: every bullet takes its damage, at 0 the wall falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
@@ -92,10 +97,10 @@ function loadZoom() {
 const around = (x, y, radius) => ({x0: x - radius, y0: y - radius, x1: x + radius, y1: y + radius});
 
 function getUserCoordinatesFromPosition({colIndex, rowIndex}, {screenStepX, screenStepY}) {
-    // +1 because 0 is the first index in array
+    // the middle of that cell; the map starts after the land around it
     return {
-        x: (colIndex + 1) * screenStepX + screenStepX / 2,
-        y: (rowIndex + 1) * screenStepY + screenStepY / 2,
+        x: distanceFromBorder + colIndex * screenStepX + screenStepX / 2,
+        y: distanceFromBorder + rowIndex * screenStepY + screenStepY / 2,
     }
 }
 
@@ -186,8 +191,8 @@ class Game {
          */
         // Cell size comes from the screen (one screen = 16 x 8 cells), the map may be bigger.
         this.screenMainCanvas = getScreen(
-            window.innerWidth - distanceFromBorder * 2,
-            window.innerHeight - distanceFromBorder * 2,
+            window.innerWidth - SCREEN_MARGIN * 2,
+            window.innerHeight - SCREEN_MARGIN * 2,
         );
         this.inPlay = true;
         this.isFinished = false;
@@ -224,6 +229,7 @@ class Game {
         this.camY = 0;
         this.footprints.clear();
         this.theme = level.theme || 'desert';
+        loadStepSounds(this.theme);     // footsteps of the mission's land: sand, snow or earth
         this.footprints.color = {snow: '#3f5a78', jungle: '#2b3a16'}[this.theme] || '#5a2e12';
         this.bodies = [];               // dead units other enemies can find
         this.stats = {shots: 0, hits: 0, kills: 0, animals: 0, bottles: 0};
@@ -253,8 +259,11 @@ class Game {
             const bounds = around(print.x, print.y, 30);
             if (unit === this.user) {
                 this.mapLayer.addDecal(bounds, ctx => drawPrint(ctx, print, color));
+                playStepSound(unit.x, unit.y, 0.25);   // the player hears own steps (sand, snow or earth), 4 times quieter
             } else {
                 this.enemyPrints.addDecal(bounds, ctx => drawPrint(ctx, print, color));
+                // an enemy soldier's steps: the same sound, heard only within ENEMY_STEP_HEAR_DISTANCE
+                if (!unit.isAnimal && !unit.isCritter) playStepSound(unit.x, unit.y, 0.25, ENEMY_STEP_HEAR_DISTANCE);
             }
         };
 
@@ -316,6 +325,13 @@ class Game {
             if (!enemy.isAnimal) enemy.skin = themedSkin(enemy.skin, this.theme);
         });
         this.arenaSeed = level.blockIds.reduce((sum, id) => sum + id, 1);
+        // Missions: now and then a big animal comes from outside, while there are fewer than at the start.
+        const animalsAtStart = this.enemies.filter(enemy => enemy.isAnimal).length;
+        this.animalArrivals = level.isMission && !this.range && level.animalKinds?.length ? {
+            kinds: level.animalKinds,
+            max: Math.max(2, animalsAtStart),
+            nextAt: rand(ANIMAL_ARRIVE_TIME[0], ANIMAL_ARRIVE_TIME[1]),   // play time (this.elapsed)
+        } : null;
 
         this.prepareStaticBoard()
         if (this.range) {
@@ -392,6 +408,17 @@ class Game {
         // Redraw only the chunks around the fallen wall: the side face of the wall above and the shadow change too.
         const [cellX, cellY, w, h] = this.grid.rectOf(index);
         this.mapLayer.invalidate(cellX - w, cellY - h, cellX + w * 2, cellY + h * 2);
+    }
+
+    /** A big animal comes onto the map from outside now and then (missions), up to as many as at the start. */
+    updateAnimalArrivals() {
+        const arrivals = this.animalArrivals;
+        if (!arrivals || this.elapsed < arrivals.nextAt) return;
+        arrivals.nextAt = this.elapsed + rand(ANIMAL_ARRIVE_TIME[0], ANIMAL_ARRIVE_TIME[1]);
+        if (this.enemies.filter(enemy => enemy.isAnimal).length >= arrivals.max) return;
+        const kind = arrivals.kinds[Math.floor(Math.random() * arrivals.kinds.length)];
+        const animal = createArrivingAnimal(kind);
+        if (animal) this.enemies.push(animal);
     }
 
     /** A world-size layer cut into chunks of 1/4 of the screen (half width x half height). */
@@ -585,11 +612,21 @@ class Game {
      * The screen is wider than tall, so this keeps enemies above and below the screen from seeing the player.
      */
     isCellOnScreen(x, y) {
-        if (!this.grid) return this.isOnScreen(x, y, 0);
+        if (!this.grid || !this.isOnMap(x, y)) return this.isOnScreen(x, y, 0);   // on the border land: no cells
         const [cellX, cellY, w, h] = this.grid.rectOf(this.grid.cellOf(x, y));
         const top = this.camY + HUD_TOP / this.zoom;
         return cellX >= this.camX && cellX + w <= this.camX + this.viewWidth
             && cellY >= top && cellY + h <= this.camY + this.viewHeight;
+    }
+
+    /** Is (x, y) on the map (not on the empty land around it)? */
+    isOnMap(x, y) {
+        return x >= this.boardWidthFrom && x < this.boardWidthTo && y >= this.boardHeightFrom && y < this.boardHeightTo;
+    }
+
+    /** Is a body of radius r at (x, y) inside the world (map + the land around it)? Animals walk there. */
+    isInWorld(x, y, r = 0) {
+        return x > r && x < this.worldWidth - r && y > r && y < this.worldHeight - r;
     }
 
     isOnScreen(x, y, margin = 120) {
@@ -1128,7 +1165,8 @@ class Game {
 
     /**
      * An enemy, animal or critter stepped into a hazard: the same as for the player - death right away.
-     * They do not plan their way through hazards, but a chase, a charge, a flight or a wander can take them in.
+     * They plan their way around hazards, but not while attacking the player (too aggressive to watch their step),
+     * and a charge, a flight or a wander can take them in too.
      */
     checkUnitHazard(unit, now) {
         if (this.range || unit.isDead()) return;
@@ -1362,6 +1400,8 @@ class Game {
         });
         // Delete dead enemies from array
         this.enemies = this.enemies.filter(enemy => !enemy.isDead() && !enemy.hasLeft);   // dead or walked off the map
+
+        this.updateAnimalArrivals();
 
         // Raccoons, wolves, rats
         this.critters.update(now);

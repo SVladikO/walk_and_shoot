@@ -268,10 +268,12 @@ function angleDiff(from, to) {
     return diff;
 }
 
-function isFreeSpot(x, y) {
-    return x > game.boardWidthFrom && x < game.boardWidthTo
-        && y > game.boardHeightFrom && y < game.boardHeightTo
-        && !isOnBlock(x, y, BODY_RADIUS);   // hazards do not stop a step: whoever goes in dies (see game.checkUnitHazard)
+/** Can a body stand at (x, y)? Gangsters stay on the map; animals walk the empty land around it too. */
+function isFreeSpot(x, y, isAnimal = false) {
+    const inside = isAnimal
+        ? game.isInWorld(x, y, BODY_RADIUS)
+        : x > game.boardWidthFrom && x < game.boardWidthTo && y > game.boardHeightFrom && y < game.boardHeightTo;
+    return inside && !isOnBlock(x, y, BODY_RADIUS);   // hazards do not stop a step: whoever goes in dies (see game.checkUnitHazard)
 }
 
 export class Enemy extends Unit {
@@ -329,7 +331,7 @@ export class Enemy extends Unit {
         this.scanPhase = Math.random() * Math.PI * 2;
         // not all at once: the first look around comes at a random moment
         this.nextLookAt = performance.now() + Math.random() * LOOK_AROUND_TIME;
-        this.leaveExit = null;               // animals: the edge cell it walks to, to leave the map
+        this.leaveExit = null;               // animals: {x, y} at the outer edge of the land around the map, to leave
         this.hasLeft = false;
         this.nextLeaveCheckAt = performance.now() + LEAVE_CHECK_TIME[0]
             + Math.random() * (LEAVE_CHECK_TIME[1] - LEAVE_CHECK_TIME[0]);
@@ -576,12 +578,12 @@ export class Enemy extends Unit {
                 targetAngle = angleToUser;
                 if (this.isAnimal) {
                     if (distance > this.config.reach * 0.8) {
-                        heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now);
+                        heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now, true);
                     }
                     this.tryAttack(now, distance, angleToUser);
                 } else {
                     if (runs && distance > this.config.range) {
-                        heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now);
+                        heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now, true);
                     }
                     if (!this.tryThrowGrenade(now, distance)) this.tryShoot(now, distance, angleToUser);
                 }
@@ -589,7 +591,7 @@ export class Enemy extends Unit {
                 const {x, y} = this.lastSeen;
                 targetAngle = Math.atan2(y - this.y, x - this.x);
                 if (runs) {
-                    heading = this.goTo(x, y, this.config.chaseSpeed, now);
+                    heading = this.goTo(x, y, this.config.chaseSpeed, now, true);   // hunting the player down: reckless too
                 }
             }
         } else if (this.state === ENEMY_STATE.SUSPICIOUS) {
@@ -793,7 +795,7 @@ export class Enemy extends Unit {
             const leader = this.herdLeader();
             if (!leader) this.thinkOfLeaving(now);
             if (this.leaveExit !== null) {
-                const exit = game.grid.center(this.leaveExit);
+                const exit = this.leaveExit;   // a point at the far edge of the land around the map
                 if (Math.hypot(exit.x - this.x, exit.y - this.y) < 8) {
                     this.hasLeft = true;   // off the map: the game removes it
                     return;
@@ -858,8 +860,9 @@ export class Enemy extends Unit {
         if (game.range || this.leaveExit !== null || now < this.nextLeaveCheckAt) return;
         this.nextLeaveCheckAt = now + LEAVE_CHECK_TIME[0] + Math.random() * (LEAVE_CHECK_TIME[1] - LEAVE_CHECK_TIME[0]);
         if (Math.random() >= LEAVE_CHANCE) return;
-        const exit = nearestEdgeCell(this.x, this.y);
-        if (exit === null) return;
+        const cell = nearestEdgeCell(this.x, this.y);
+        if (cell === null) return;
+        const exit = worldEdgePoint(cell);
         this.leaveExit = exit;
         if (this.config.herd) this.herdMembers().forEach(member => member.leaveExit = exit);   // the herd goes too
     }
@@ -901,27 +904,34 @@ export class Enemy extends Unit {
 
     /**
      * Walk to a point: straight when nothing is in the way, otherwise along a grid path.
+     * reckless: attacking the player - too aggressive to watch its step, so the way may go through hazards.
      * Returns the heading of the move (or null when it stays).
      */
-    goTo(tx, ty, speed, now) {
+    goTo(tx, ty, speed, now, reckless = false) {
         const grid = game.grid;
         const myCell = grid.cellOf(this.x, this.y);
         const targetCell = grid.cellOf(tx, ty);
 
-        if (now - this.pathAt > PATH_REFRESH || this.pathTarget !== targetCell) {
+        if (now - this.pathAt > PATH_REFRESH || this.pathTarget !== targetCell || this.pathReckless !== reckless) {
             this.pathAt = now;
             this.pathTarget = targetCell;
-            this.directMove = isLineClear(this.x, this.y, tx, ty, BODY_RADIUS, BLOCKS.SAFE);   // planned: around hazards
-            this.path = this.directMove ? [] : grid.path(myCell, targetCell);
+            this.pathReckless = reckless;
+            // planned: around hazards, unless reckless (then only walls and trees are in the way)
+            this.directMove = isLineClear(this.x, this.y, tx, ty, BODY_RADIUS, reckless ? BLOCKS.WALK : BLOCKS.SAFE);
+            this.path = this.directMove ? [] : grid.path(myCell, targetCell, reckless);
         }
 
         let wx = tx, wy = ty;
-        if (!this.directMove) {
+        if (!this.directMove && !game.isOnMap(this.x, this.y)) {
+            ({x: wx, y: wy} = grid.center(myCell));   // on the land around the map: first to the nearest map cell
+        } else if (!this.directMove) {
             if (this.path[0] === myCell) {
                 const c = grid.center(myCell);
                 if (Math.hypot(c.x - this.x, c.y - this.y) < 6) this.path.shift();
             }
             if (!this.path.length) {
+                // in the target's cell already (or the target is on the land around it): straight there
+                if (myCell === targetCell) return this.step(tx, ty, speed);
                 return null;
             }
             ({x: wx, y: wy} = grid.center(this.path[0]));
@@ -980,12 +990,12 @@ export class Enemy extends Unit {
         const ny = this.y + dy / distance * length;
         const oldX = this.x, oldY = this.y;
 
-        if (isFreeSpot(nx, ny)) {
+        if (isFreeSpot(nx, ny, this.isAnimal)) {
             this.x = nx;
             this.y = ny;
-        } else if (isFreeSpot(nx, this.y)) {
+        } else if (isFreeSpot(nx, this.y, this.isAnimal)) {
             this.x = nx;
-        } else if (isFreeSpot(this.x, ny)) {
+        } else if (isFreeSpot(this.x, ny, this.isAnimal)) {
             this.y = ny;
         }
         this.walkPhase += Math.hypot(this.x - oldX, this.y - oldY) * 0.25;
@@ -1182,6 +1192,50 @@ function spotNear(index, {distance, angle}) {
         }
     }
     return center;
+}
+
+/** The point at the outer edge of the land around the map, straight out from a map edge cell. */
+export function worldEdgePoint(index) {
+    const grid = game.grid;
+    const col = index % grid.cols, row = Math.floor(index / grid.cols);
+    const {x, y} = grid.center(index);
+    const pad = BODY_RADIUS + 6;
+    if (col === 0) return {x: pad, y};
+    if (col === grid.cols - 1) return {x: game.worldWidth - pad, y};
+    if (row === 0) return {x, y: pad};
+    return {x, y: game.worldHeight - pad};
+}
+
+/** Free cells on the edge of the map. */
+function edgeCells() {
+    const grid = game.grid;
+    const cells = [];
+    for (let row = 0; row < grid.rows; row++) {
+        for (let col = 0; col < grid.cols; col++) {
+            if (row !== 0 && row !== grid.rows - 1 && col !== 0 && col !== grid.cols - 1) continue;
+            const index = row * grid.cols + col;
+            if (grid.isFree(index)) cells.push(index);
+        }
+    }
+    return cells;
+}
+
+/**
+ * A big animal of `kind` comes from outside: it appears at the outer edge of the land around the map,
+ * out of the player's sight, awake, and walks into the map. null when there is no such place now.
+ */
+export function createArrivingAnimal(kind) {
+    const options = edgeCells()
+        .map(cell => ({cell, spot: worldEdgePoint(cell)}))
+        .filter(({spot}) => !game.isOnScreen(spot.x, spot.y, 60));
+    if (!options.length) return null;
+    const {cell, spot} = options[Math.floor(Math.random() * options.length)];
+    const {x: cx, y: cy} = game.grid.center(cell);
+    const animal = new Enemy(spot.x, spot.y, {kind, move: 'patrol', facing: Math.atan2(cy - spot.y, cx - spot.x)});
+    animal.sleeping = false;
+    const inside = game.grid.cellsWithin(cell, ROAM_STEPS[0] / 2, ROAM_STEPS[1] / 2);
+    animal.roamTarget = inside.length ? inside[Math.floor(Math.random() * inside.length)] : cell;
+    return animal;
 }
 
 /** The free cell on the map border closest to (x, y), or null. */

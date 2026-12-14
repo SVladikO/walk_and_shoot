@@ -9,7 +9,8 @@
  *    while from inside you still see out (sight checks skip the viewer's own fog patch, see fogPatchAt),
  *  - grass (grassIds): just ground, blocks nothing,
  *  - hazard (hazards: [{index, type}]): quicksand, a swamp or thin ice - anyone who steps in dies.
- *    Nothing stops a step into it, but planned ways (path finding, straight moves to a target) go around it.
+ *    Nothing stops a step into it. Planned ways (path finding, straight moves to a target) go around it,
+ *    except when an enemy attacks the player: then it is too aggressive to watch its step and goes straight through.
  * Checks take a `kind` of blocking: 'walk' (walls + trees), 'view' (walls + fog), 'wall' (walls only),
  * 'safe' (walls + trees + hazards: where enemies and animals plan to go).
  */
@@ -145,8 +146,10 @@ export function createGrid({blockIds, treeIds = [], fogIds = [], grassIds = [], 
         },
 
         /** Is the cell safe ground (no wall, no tree, no hazard)? Path finding and spawn spots use it. */
-        isFree: index => index >= 0 && index < GRID_COLS * GRID_ROWS && !blocked.has(index) && !trees.has(index)
-            && !hazardTypes.has(index),
+        isFree: index => grid.isWalkable(index) && !hazardTypes.has(index),
+
+        /** Can one walk into the cell at all (no wall, no tree)? Hazards count as walkable: deadly, but no obstacle. */
+        isWalkable: index => index >= 0 && index < GRID_COLS * GRID_ROWS && !blocked.has(index) && !trees.has(index),
 
         cellOf(x, y) {
             const col = clampCol(Math.floor((x - fromX) / stepX));
@@ -180,7 +183,8 @@ export function createGrid({blockIds, treeIds = [], fogIds = [], grassIds = [], 
             return result;
         },
 
-        neighbors(index) {
+        /** Free neighbor cells; with throughHazards, hazard cells count too. */
+        neighbors(index, throughHazards = false) {
             const col = index % GRID_COLS;
             const row = Math.floor(index / GRID_COLS);
             const result = [];
@@ -188,15 +192,16 @@ export function createGrid({blockIds, treeIds = [], fogIds = [], grassIds = [], 
             if (col < GRID_COLS - 1) result.push(index + 1);
             if (row > 0) result.push(index - GRID_COLS);
             if (row < GRID_ROWS - 1) result.push(index + GRID_COLS);
-            return result.filter(grid.isFree);
+            return result.filter(throughHazards ? grid.isWalkable : grid.isFree);
         },
 
         /**
          * Shortest path of cell indexes from `from` to `to` (start cell excluded).
          * Empty array when unreachable or already there.
+         * throughHazards: the path may cross hazards (an enemy attacking the player does not watch its step).
          */
-        path(from, to) {
-            if (from === to || !grid.isFree(to)) {
+        path(from, to, throughHazards = false) {
+            if (from === to || !(throughHazards ? grid.isWalkable(to) : grid.isFree(to))) {
                 return [];
             }
             const cameFrom = new Map([[from, -1]]);
@@ -204,7 +209,7 @@ export function createGrid({blockIds, treeIds = [], fogIds = [], grassIds = [], 
             while (queue.length) {
                 const current = queue.shift();
                 if (current === to) break;
-                grid.neighbors(current).forEach(next => {
+                grid.neighbors(current, throughHazards).forEach(next => {
                     if (!cameFrom.has(next)) {
                         cameFrom.set(next, current);
                         queue.push(next);

@@ -64,6 +64,7 @@ const STATE = {SLEEP: 'SLEEP', WANDER: 'WANDER', FLEE: 'FLEE', ATTACK: 'ATTACK'}
 const TRIP_CHANCE = 0.3;        // at each change of mind: walk to another room
 const TRIP_STEPS = [5, 16];     // cells away
 const TRIP_GIVE_UP = 20000;     // ms - could not get there by then: wander again
+const ARRIVE_FROM_OUTSIDE = 0.7; // share of new groups that come from outside the map instead of a hidden cell
 const FOLLOW_PATH_TIME = 1000;  // ms between two path searches of a pack member behind a wall
 
 const THINK_TIME = 1000;      // ms between looks around for prey / danger
@@ -105,23 +106,45 @@ function hurt(target, damage, attacker) {
     }
 }
 
-/** The closest point just inside the map edge (left, right, top or bottom). */
+/** The closest point at the outer edge of the land around the map (left, right, top or bottom). */
 function nearestEdgePoint(x, y, radius) {
     const pad = radius + 2;
     const options = [
-        {x: game.boardWidthFrom + pad, y},
-        {x: game.boardWidthTo - pad, y},
-        {x, y: game.boardHeightFrom + pad},
-        {x, y: game.boardHeightTo - pad},
+        {x: pad, y},
+        {x: game.worldWidth - pad, y},
+        {x, y: pad},
+        {x, y: game.worldHeight - pad},
     ];
     return options.reduce((best, p) =>
         Math.hypot(p.x - x, p.y - y) < Math.hypot(best.x - x, best.y - y) ? p : best);
 }
 
+/** Critters walk the map and the empty land around it. */
 function isFree(x, y, radius) {
-    return x > game.boardWidthFrom + radius && x < game.boardWidthTo - radius
-        && y > game.boardHeightFrom + radius && y < game.boardHeightTo - radius
+    return game.isInWorld(x, y, radius)
         && !isOnBlock(x, y, radius);   // hazards do not stop a step: whoever goes in dies
+}
+
+/**
+ * A spot at the outer edge of the land around the map, out of the player's sight, straight out from a free
+ * map edge cell (the way in). {x, y, cell} or null.
+ */
+function arrivalSpot(radius) {
+    const grid = game.grid;
+    for (let i = 0; i < 40; i++) {
+        const side = randInt(0, 3);
+        const col = side === 0 ? 0 : side === 1 ? grid.cols - 1 : randInt(0, grid.cols - 1);
+        const row = side === 2 ? 0 : side === 3 ? grid.rows - 1 : randInt(0, grid.rows - 1);
+        const cell = row * grid.cols + col;
+        if (!grid.isFree(cell)) continue;
+        const {x, y} = grid.center(cell);
+        const pad = radius + 4;
+        const spot = side === 0 ? {x: pad, y} : side === 1 ? {x: game.worldWidth - pad, y}
+            : side === 2 ? {x, y: pad} : {x, y: game.worldHeight - pad};
+        if (game.isOnScreen(spot.x, spot.y, 40)) continue;
+        return {...spot, cell};
+    }
+    return null;
 }
 
 // ------------------------------------------------------------------ one critter
@@ -427,6 +450,14 @@ export class Critter {
     }
 
     /** Move toward `heading`, sliding along walls. onStuck() when it can not move at all. */
+    /** Just came from outside: walk onto the map through `cell` (a map edge cell), then on into it. */
+    walkIn(cell, now) {
+        const grid = game.grid;
+        const options = grid.cellsWithin(cell, 2, TRIP_STEPS[0] + 3);
+        const to = options.length ? options[randInt(0, options.length - 1)] : cell;
+        this.trip = {path: [cell, ...grid.path(cell, to)], until: now + TRIP_GIVE_UP};
+    }
+
     /** Go to another room: a free cell TRIP_STEPS away, along the grid path. */
     startTrip(now) {
         const grid = game.grid;
@@ -507,6 +538,9 @@ export class Critters {
         const grid = game.grid;
         const user = game.user;
         let spot = null;
+        // later ones mostly come from outside: from the far edge of the land around the map, walking in
+        const arrives = outOfSight && Math.random() < ARRIVE_FROM_OUTSIDE;
+        if (arrives) spot = arrivalSpot(config.radius);
         for (let i = 0; i < 40 && !spot; i++) {
             const index = randInt(0, grid.cols * grid.rows - 1);
             if (!grid.isFree(index)) continue;
@@ -519,7 +553,7 @@ export class Critters {
 
         const group = ++groupCounter;
         const brave = Math.random() < config.braveChance;
-        const sleeping = Math.random() < 0.3;
+        const sleeping = spot.cell === undefined && Math.random() < 0.3;   // newcomers walk in awake
         for (let i = 0; i < size; i++) {
             let x = spot.x, y = spot.y;
             for (let tries = 0; tries < 6; tries++) {
@@ -534,7 +568,9 @@ export class Critters {
             // fur for the mission's land: white wolves in the snow, brown wild dogs in the jungle
             const colors = config.themeColors?.[game.theme] || config.colors;
             const color = colors[randInt(0, colors.length - 1)];
-            this.list.push(new Critter(kind, x, y, {group, brave, sleeping, color}));
+            const critter = new Critter(kind, x, y, {group, brave, sleeping, color});
+            if (spot.cell !== undefined) critter.walkIn(spot.cell, performance.now());
+            this.list.push(critter);
         }
     }
 

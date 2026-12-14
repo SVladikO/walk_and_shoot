@@ -822,6 +822,7 @@ export function getMissionLevel(missionId, levelIndex) {
         missionId: mission.id,
         missionTitle: mission.title,
         theme: mission.theme,
+        animalKinds: mission.animals,   // big animals that may come onto the map from outside
         levelCount: mission.levels.length,
         levelIndex,
         name: level.name,
