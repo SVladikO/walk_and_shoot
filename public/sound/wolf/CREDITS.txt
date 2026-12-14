@@ -1,0 +1,13 @@
+Wolf / dog sounds from Freesound (freesound.org), all CC0 1.0 (public domain, no credit required).
+Downloaded 2026-12-14 as Freesound previews, trimmed to the loudest 1.5 s where longer, made mono, peak -1 dB.
+
+wolf_1.mp3   Barking 1.wav               by Mrthenoronha          https://freesound.org/people/Mrthenoronha/sounds/420450/
+wolf_2.mp3   Barking 2.wav               by Mrthenoronha          https://freesound.org/people/Mrthenoronha/sounds/420449/
+wolf_3.mp3   Barking 3.wav               by Mrthenoronha          https://freesound.org/people/Mrthenoronha/sounds/420448/
+wolf_4.mp3   Barking 5.wav               by Mrthenoronha          https://freesound.org/people/Mrthenoronha/sounds/420452/
+wolf_5.mp3   Barking 4.wav               by Mrthenoronha          https://freesound.org/people/Mrthenoronha/sounds/420447/
+wolf_6.mp3   Single bark of a dog        by exe2be                https://freesound.org/people/exe2be/sounds/535457/
+wolf_7.mp3   Dog snarl (Self-made)       by (deleted user)        https://freesound.org/people/deleted_user_3424813/sounds/190595/   from 1.75 s
+wolf_8.mp3   Beast Snarling              by Christopherderp       https://freesound.org/people/Christopherderp/sounds/342204/        from 0.20 s
+wolf_9.mp3   21_Lobo_gruñendo.wav        by JoseAgudelo           https://freesound.org/people/JoseAgudelo/sounds/472401/            from 0.05 s
+wolf_10.mp3  Beast growl                 by Tesseract31246        https://freesound.org/people/Tesseract31246/sounds/796440/         from 6.50 s

@@ -62,10 +62,10 @@ import {
 } from "./explosives";
 
 const OWN_FOG_ALPHA = 0.7;   // fog over the patch the player hides in: he still makes himself out under it
+const STARTLE_GAP = 60;      // px past the edge of a blast: animals and critters there wake up, then attack or run
 
 /** What the GAME OVER popup says after a hazard. */
 const HAZARD_DEATH_TEXT = {
-    [HAZARD.PIT]: 'You fell into a pit',
     [HAZARD.QUICKSAND]: 'Swallowed by quicksand',
     [HAZARD.THIN_ICE]: 'The ice broke under you',
     [HAZARD.SWAMP]: 'Sucked into the swamp',
@@ -77,9 +77,9 @@ const HIT_MARK_TIME = 1500;  // ms a hit direction mark stays around the player
 const BLOCK_HEALTH = 120;  // wall health: every bullet takes its damage, at 0 the wall falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
-export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.9};
-// v2: the default went from 80% to 90%; the new key drops zoom saved under the old default once
-const ZOOM_STORAGE_KEY = 'walk_and_shoot.zoom.v2';
+export const ZOOM = {min: 0.5, max: 1.5, step: 0.1, default: 0.8};
+// v3: the default went back from 90% to 80%; the new key drops zoom saved under the old default once
+const ZOOM_STORAGE_KEY = 'walk_and_shoot.zoom.v3';
 
 const HUD_TOP = 60;   // px of the screen covered by the top HUD bar
 
@@ -113,7 +113,6 @@ class Game {
              isUserControlBulletDirection,
              isBigBulletsImageEnabled,
              isVisibleAllEnemy,
-             isSeeBehindBlocks = true,
              isStepsOnlyInSight = true,
              isAutoShoot,
          }) {
@@ -126,7 +125,6 @@ class Game {
         this.isUserControlBulletDirection = isUserControlBulletDirection;
         this.isBigBulletsImageEnabled = isBigBulletsImageEnabled;
         this.isVisibleAllEnemy = isVisibleAllEnemy;
-        this.isSeeBehindBlocks = isSeeBehindBlocks;
         this.isStepsOnlyInSight = isStepsOnlyInSight;
         this.isAutoShoot = !!isAutoShoot;
 
@@ -213,9 +211,14 @@ class Game {
         this.worldHeight = this.grid.height + distanceFromBorder * 2;
         this.boardWidthTo = this.boardWidthFrom + this.grid.width;
         this.boardHeightTo = this.boardHeightFrom + this.grid.height;
-        // The static canvas is screen size: the map is drawn on it from chunks (see ChunkedLayer).
+        // Both canvases are screen size (the window may have changed since the last level):
+        // the map is drawn on the static one from chunks (see ChunkedLayer).
+        this.boardWidth = window.innerWidth;
+        this.boardHeigh = window.innerHeight;
         this.static_ctx.canvas.width = this.boardWidth;
         this.static_ctx.canvas.height = this.boardHeigh;
+        this.ctx.canvas.width = this.boardWidth;
+        this.ctx.canvas.height = this.boardHeigh;
         this.static_canvas_board.style.transform = '';
         this.camX = 0;
         this.camY = 0;
@@ -459,6 +462,30 @@ class Game {
         this.mousePositionY = this.toWorldY(this.screenMouseY);
     }
 
+    /**
+     * The window changed size: both canvases take the new size, the camera shows more or less of the world.
+     * The map keeps its cell size until the next level. While paused (no frames drawn) the old picture is kept.
+     */
+    resizeBoard() {
+        const width = window.innerWidth, height = window.innerHeight;
+        if (width === this.boardWidth && height === this.boardHeigh) return;
+        this.boardWidth = width;
+        this.boardHeigh = height;
+        [this.static_ctx, this.ctx].forEach(ctx => {
+            const canvas = ctx.canvas;
+            const copy = document.createElement('canvas');
+            copy.width = canvas.width;
+            copy.height = canvas.height;
+            if (copy.width && copy.height) copy.getContext('2d').drawImage(canvas, 0, 0);
+            const transform = ctx.getTransform();
+            canvas.width = width;    // clears the canvas and resets its state
+            canvas.height = height;
+            if (copy.width && copy.height) ctx.drawImage(copy, 0, 0);
+            ctx.setTransform(transform);
+        });
+        if (this.user && this.mapLayer) this.updateCamera();
+    }
+
     toWorldX(screenX) {
         return screenX / this.zoom + this.camX;
     }
@@ -496,10 +523,6 @@ class Game {
     }
 
     /**
-     * Shade all the player can not see with one color: outside the view cone and,
-     * when "See behind blocks" is off, behind walls. A wall seen even in part is shown whole.
-     */
-    /**
      * What blocks the player's sight on the screen or close to it: walls and fog (trees do not).
      * The fog patch the player stands in does not: from inside he sees out.
      */
@@ -513,20 +536,21 @@ class Game {
             && y + h > this.camY - margin && y < this.camY + this.viewHeight + margin);
     }
 
+    /**
+     * Shade all the player can not see with one color: outside the view cone and behind walls and fog.
+     * A wall seen even in part is shown whole.
+     */
     renderHiddenArea(visibleEnemies) {
         const user = this.user;
         const far = Math.hypot(this.worldWidth || this.boardWidth, this.worldHeight || this.boardHeigh);
-        let shadowBlocks = null;
-        let seenBlocks = [];
-        if (!this.isSeeBehindBlocks) {
-            shadowBlocks = this.blocksNearScreen();
-            const isPointInView = (px, py) => {
-                let diff = Math.atan2(py - user.y, px - user.x) - user.angle;
-                diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-                return Math.abs(diff) <= VIEW_ANGLE / 2;
-            };
-            seenBlocks = shadowBlocks.filter(block => isBlockSeen(user.x, user.y, block, shadowBlocks, isPointInView));
-        }
+        // walls (and fog) always hide what is behind them
+        const shadowBlocks = this.blocksNearScreen();
+        const isPointInView = (px, py) => {
+            let diff = Math.atan2(py - user.y, px - user.x) - user.angle;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            return Math.abs(diff) <= VIEW_ANGLE / 2;
+        };
+        const seenBlocks = shadowBlocks.filter(block => isBlockSeen(user.x, user.y, block, shadowBlocks, isPointInView));
         drawHiddenArea(this.ctx, {
             x: user.x,
             y: user.y,
@@ -1092,7 +1116,7 @@ class Game {
         });
     }
 
-    /** The player stepped into a pit, quicksand, swamp or thin ice: death right away. */
+    /** The player stepped into quicksand, a swamp or thin ice: death right away. */
     checkHazard() {
         if (this.teleport || this.range || this.user.isDead()) return;
         const type = this.grid.hazardAt(this.user.x, this.user.y);
@@ -1193,6 +1217,7 @@ class Game {
                 else enemy.onHit?.();
                 if (enemy.isDead()) enemy.killedByCritter = true;   // blown up by an enemy: not the player's kill
             });
+            this.startleAnimals(x, y, radius);
             return;
         }
         this.enemies.forEach(enemy => {
@@ -1203,7 +1228,19 @@ class Game {
             this.onEnemyDamaged(enemy, damage, label || 'Explosion');
             enemy.onHit?.();
         });
+        this.startleAnimals(x, y, radius);
         this.makeNoise(x, y, soundDistance);
+    }
+
+    /**
+     * A blast at (x, y): animals and critters within STARTLE_GAP px of its edge wake up and stay awake,
+     * then attack or run, each by its kind (see onBlastNear). Hurt ones already fight back.
+     */
+    startleAnimals(x, y, radius, now = performance.now()) {
+        const reach = radius + STARTLE_GAP;
+        const near = unit => !unit.isDead() && Math.hypot(unit.x - x, unit.y - y) <= reach;
+        this.enemies.forEach(enemy => enemy.isAnimal && near(enemy) && enemy.onBlastNear(x, y, now));
+        this.critters.list.forEach(critter => near(critter) && critter.onBlastNear(x, y, now));
     }
 
     /**
@@ -1244,10 +1281,13 @@ class Game {
             }
         });
         this.critters.list.forEach(critter => {
-            if (!critter.isDead() && Math.hypot(critter.x - x, critter.y - y) <= radius) arcTo(critter.x, critter.y);
+            if (critter.isDead() || Math.hypot(critter.x - x, critter.y - y) > radius) return;
+            arcTo(critter.x, critter.y);
+            critter.shockedUntil = now + stunTime;   // raccoons, wolves and rats are stunned too
         });
         this.critters.explode(x, y, radius, damageAt, byUser ? user : null,
             byUser ? (critter, hit) => this.onEnemyDamaged(critter, hit, label) : null);
+        this.startleAnimals(x, y, radius, now);
         if (byUser) this.makeNoise(x, y, soundDistance);
         else this.critters.onNoise(x, y, soundDistance);
     }
@@ -1384,6 +1424,9 @@ class Game {
         visibleEnemies.forEach(enemy => enemy.renderCone?.(this.ctx));
         visibleEnemies.forEach(enemy => enemy.renderProtectedRadius?.(this.ctx));   // under the animals
         visibleCritters.forEach(critter => drawCritter(this.ctx, critter, now));
+        visibleCritters
+            .filter(critter => critter.shockedUntil > now)
+            .forEach(critter => drawShocked(this.ctx, critter.x, critter.y, critter.radius + 8, now));
         visibleEnemies.forEach(enemy => enemy.render(this.user.x, this.user.y, this.ctx));
         visibleEnemies.forEach(enemy => {
             const size = enemy.config?.hitRadius || 20;
@@ -1634,6 +1677,8 @@ class Game {
         window.addEventListener("mousedown", onMouseDown);
         window.addEventListener("mouseup", onMouseUp);
         window.addEventListener("wheel", onWheel, {passive: false});
+        const onResize = () => self.resizeBoard();
+        window.addEventListener("resize", onResize);
 
         const intervalId = setInterval(() => {
             this.enemies
@@ -1653,6 +1698,7 @@ class Game {
             window.removeEventListener("mousedown", onMouseDown);
             window.removeEventListener("mouseup", onMouseUp);
             window.removeEventListener("wheel", onWheel);
+            window.removeEventListener("resize", onResize);
             clearInterval(intervalId)
         }
     }

@@ -632,8 +632,8 @@ const HAZARD_GROWTH = 2.5;          // ... and that many times more on the last 
 const HAZARD_START_GAP = 3;         // no hazard this close (in cells) to the player start
 
 const HAZARDS_OF_THEME = {
-    desert: [HAZARD.QUICKSAND, HAZARD.PIT],
-    snow: [HAZARD.THIN_ICE, HAZARD.PIT],
+    desert: [HAZARD.QUICKSAND, HAZARD.SWAMP],
+    snow: [HAZARD.THIN_ICE, HAZARD.SWAMP],
     jungle: [HAZARD.SWAMP, HAZARD.QUICKSAND],
 };
 
@@ -643,7 +643,7 @@ const HAZARDS_OF_THEME = {
  *    next to them): they still stop walking, but not sight or bullets,
  *  - grass: patches on the free ground, just a look,
  *  - fog: small patches of fog (smoke in the desert) on the free ground that hide what is in and behind them,
- *  - hazards: patches of deadly ground of the mission's land (quicksand, pits, thin ice, swamp), more on
+ *  - hazards: patches of deadly ground of the mission's land (quicksand, swamps, thin ice), more on
  *    later levels. Never on a unit or next to the start, and never so that a part of the map gets cut off.
  * The map itself stays as it is: trees block walking just like walls, grass and fog block nothing.
  * Returns {trees, grass, fogs}: sets of cell indexes, and hazards: Map index -> HAZARD type.
@@ -750,6 +750,37 @@ function addTerrain(mission, levelIndex, levelMap, map, userStartIndex, enemies)
 /**
  * Turn a level map into the shape game.start() understands.
  */
+const WALKING_FROM_LEVEL = 2;   // level 3 on: no gangster stands on one spot
+const PAIRS_FROM_LEVEL = 5;     // level 6 on: gangsters stand at least two to a spot
+const PAIR_GAP = 50;            // px - the most between the two of a pair (0 - 50)
+const ANIMAL_KINDS = new Set([TIGER, BEAR, ELEPHANT, ENEMY_KIND.SNOW_LEOPARD, ENEMY_KIND.POLAR_BEAR, ENEMY_KIND.MAMMOTH,
+    ENEMY_KIND.JAGUAR, ENEMY_KIND.SLOTH_BEAR, ENEMY_KIND.FOREST_ELEPHANT]);
+
+/**
+ * Harder gangs further on: from level 3 every gangster walks (patrols, and runs at you once it sees you),
+ * from level 6 every gangster's spot holds a second one of the same kind 0 - PAIR_GAP px away
+ * (`offset`: where to put it from the cell middle, see createMissionEnemies). Animals stay as they are.
+ */
+function addGangRules(mission, levelIndex, enemies) {
+    const gang = enemies.filter(({kind}) => !ANIMAL_KINDS.has(kind));
+    if (levelIndex >= WALKING_FROM_LEVEL) {
+        gang.forEach(unit => {
+            unit.move = 'patrol';
+            unit.onSpot = 'chase';
+        });
+    }
+    if (levelIndex >= PAIRS_FROM_LEVEL) {
+        const rnd = seededRandom([...mission.id].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 13) + levelIndex * 389);
+        gang.forEach(unit => {
+            enemies.push({
+                ...unit,
+                offset: {distance: rnd() * PAIR_GAP, angle: rnd() * Math.PI * 2},
+                facing: unit.facing + (rnd() - 0.5),
+            });
+        });
+    }
+}
+
 export function getMissionLevel(missionId, levelIndex) {
     const mission = getMission(missionId);
     const level = mission.levels[levelIndex];
@@ -782,6 +813,7 @@ export function getMissionLevel(missionId, levelIndex) {
         });
     });
 
+    addGangRules(mission, levelIndex, enemies);
     addExtraAnimals(mission, levelIndex, map, enemies, userStartIndex);
     const {trees, grass, fogs, hazards} = addTerrain(mission, levelIndex, level.map, map, userStartIndex, enemies);
 

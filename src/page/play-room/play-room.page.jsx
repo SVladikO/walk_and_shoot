@@ -13,7 +13,6 @@ import {
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
-    setIsSeeBehindBlocks,
     setIsStepsOnlyInSight,
     setShootVolume,
     selectMissionLevel,
@@ -35,6 +34,8 @@ import {
     ExplosiveColumn,
     ExplosiveCounter,
     ExplosiveDamage,
+    ExplosivesDockWrapper,
+    LevelNumber,
     GamePanel,
     PausedLabel,
     HudBottleButton,
@@ -131,7 +132,6 @@ const PlayRoomPage = ({isRange = false}) => {
         isUserControlBulletDirection,
         isBigBulletsImageEnabled,
         isVisibleAllEnemy,
-        isSeeBehindBlocks,
         isStepsOnlyInSight,
         isAutoShoot,
     } = useSelector(state => state.app);
@@ -173,7 +173,6 @@ const PlayRoomPage = ({isRange = false}) => {
             isUserControlBulletDirection,
             isBigBulletsImageEnabled,
             isVisibleAllEnemy,
-            isSeeBehindBlocks,
             isStepsOnlyInSight,
             isAutoShoot,
         });
@@ -193,6 +192,7 @@ const PlayRoomPage = ({isRange = false}) => {
                 <Notice/>
                 <PausedNote disabled={isUserDead || !!result}/>
                 <GunDock level={level}/>
+                <ExplosivesDock/>
                 {level.isRange && <RangePanel runId={runId}/>}
                 {level.isMission && (
                     <LevelBanner key={runId}>
@@ -364,7 +364,6 @@ const Header = ({level, controlsDisabled}) => {
     const avatarRef = useRef(null);
     const {
         health, maxHealth, targetsLeft, healthBottles, isHealing, boostSeconds,
-        grenades, mines, shockGrenades, shockMines,
     } = useUserStats();
     const canDrink = healthBottles > 0 && !isHealing && health > 0 && health < maxHealth;
 
@@ -380,12 +379,9 @@ const Header = ({level, controlsDisabled}) => {
             <LineGroup>
                 <Avatar ref={avatarRef}/>
                 <StatusPanel>
-                    <div>
-                        {level.isRange
-                            ? 'SHOOTING RANGE'
-                            : level.isMission ? `MISSION ${level.levelIndex + 1}/${level.levelCount}` : `LEVEL ${selectedLevel + 1}`}
-                        {level.isMission && <small> · {targetsLeft ? `GANGSTERS LEFT ${targetsLeft}` : 'EXIT OPEN: GO TO THE DOOR'}</small>}
-                    </div>
+                    {level.isMission && (
+                        <div><small>{targetsLeft ? `GANGSTERS LEFT ${targetsLeft}` : 'EXIT OPEN: GO TO THE DOOR'}</small></div>
+                    )}
                     <HealthRow>
                         <Heart/>
                         <HealthBar $value={100 * health / maxHealth} $healing={isHealing}/>
@@ -407,38 +403,6 @@ const Header = ({level, controlsDisabled}) => {
                     <BottleIcon/>
                     <span>×{healthBottles}</span>
                 </HudBottleButton>
-                <ExplosiveColumn>
-                    <ExplosiveCounter $empty={!grenades} title="Grenades: press E to throw one at the mouse">
-                        <GrenadeIcon/>
-                        <span>×{grenades}</span>
-                        <kbd>E</kbd>
-                    </ExplosiveCounter>
-                    <ExplosiveDamage title={GRENADE_DAMAGE_TITLE}>{GRENADE_DAMAGE_LABEL}</ExplosiveDamage>
-                </ExplosiveColumn>
-                <ExplosiveColumn>
-                    <ExplosiveCounter $empty={!mines} title="Mines: press X to put one under you. It goes off when an enemy steps on it">
-                        <MineIcon/>
-                        <span>×{mines}</span>
-                        <kbd>X</kbd>
-                    </ExplosiveCounter>
-                    <ExplosiveDamage title={MINE_DAMAGE_TITLE}>{MINE_DAMAGE_LABEL}</ExplosiveDamage>
-                </ExplosiveColumn>
-                <ExplosiveColumn>
-                    <ExplosiveCounter $empty={!shockGrenades} title={SHOCK_GRENADE_TITLE}>
-                        <ShockGrenadeIcon/>
-                        <span>×{shockGrenades}</span>
-                        <kbd>R</kbd>
-                    </ExplosiveCounter>
-                    <ExplosiveDamage title={SHOCK_GRENADE_TITLE}>{shockLabel(SHOCK_GRENADE)}</ExplosiveDamage>
-                </ExplosiveColumn>
-                <ExplosiveColumn>
-                    <ExplosiveCounter $empty={!shockMines} title={SHOCK_MINE_TITLE}>
-                        <ShockMineIcon/>
-                        <span>×{shockMines}</span>
-                        <kbd>C</kbd>
-                    </ExplosiveCounter>
-                    <ExplosiveDamage title={SHOCK_MINE_TITLE}>{shockLabel(SHOCK_MINE)}</ExplosiveDamage>
-                </ExplosiveColumn>
                 {boostSeconds > 0 && (
                     <BoostTimer title="Damage x2">
                         <BoltIcon/>
@@ -446,6 +410,11 @@ const Header = ({level, controlsDisabled}) => {
                     </BoostTimer>
                 )}
             </LineGroup>
+            <LevelNumber>
+                {level.isRange
+                    ? 'SHOOTING RANGE'
+                    : level.isMission ? `LEVEL ${level.levelIndex + 1}/${level.levelCount}` : `LEVEL ${selectedLevel + 1}`}
+            </LevelNumber>
             <LineGroup>
                 <GameControls disabled={controlsDisabled}/>
                 <IconButton title="Settings" onClick={() => dispatch(openSettings())}>
@@ -455,6 +424,47 @@ const Header = ({level, controlsDisabled}) => {
         </HeaderWrapper>
     )
 }
+
+/** Grenades, then mines: a column in the bottom left corner, each with its key and damage tag. */
+const ExplosivesDock = () => {
+    const {grenades, mines, shockGrenades, shockMines} = useUserStats();
+    return (
+        <ExplosivesDockWrapper>
+            <ExplosiveColumn>
+                <ExplosiveCounter $empty={!grenades} title="Grenades: press E to throw one at the mouse">
+                    <GrenadeIcon/>
+                    <span>×{grenades}</span>
+                    <kbd>E</kbd>
+                </ExplosiveCounter>
+                <ExplosiveDamage title={GRENADE_DAMAGE_TITLE}>{GRENADE_DAMAGE_LABEL}</ExplosiveDamage>
+            </ExplosiveColumn>
+            <ExplosiveColumn>
+                <ExplosiveCounter $empty={!shockGrenades} title={SHOCK_GRENADE_TITLE}>
+                    <ShockGrenadeIcon/>
+                    <span>×{shockGrenades}</span>
+                    <kbd>R</kbd>
+                </ExplosiveCounter>
+                <ExplosiveDamage title={SHOCK_GRENADE_TITLE}>{shockLabel(SHOCK_GRENADE)}</ExplosiveDamage>
+            </ExplosiveColumn>
+            <ExplosiveColumn>
+                <ExplosiveCounter $empty={!mines} title="Mines: press X to put one under you. It goes off when an enemy steps on it">
+                    <MineIcon/>
+                    <span>×{mines}</span>
+                    <kbd>X</kbd>
+                </ExplosiveCounter>
+                <ExplosiveDamage title={MINE_DAMAGE_TITLE}>{MINE_DAMAGE_LABEL}</ExplosiveDamage>
+            </ExplosiveColumn>
+            <ExplosiveColumn>
+                <ExplosiveCounter $empty={!shockMines} title={SHOCK_MINE_TITLE}>
+                    <ShockMineIcon/>
+                    <span>×{shockMines}</span>
+                    <kbd>C</kbd>
+                </ExplosiveCounter>
+                <ExplosiveDamage title={SHOCK_MINE_TITLE}>{shockLabel(SHOCK_MINE)}</ExplosiveDamage>
+            </ExplosiveColumn>
+        </ExplosivesDockWrapper>
+    );
+};
 
 const PauseIcon = () => (
     <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -652,7 +662,6 @@ const Settings = () => {
         isUserControlBulletDirection,
         isBigBulletsImageEnabled,
         isVisibleAllEnemy,
-        isSeeBehindBlocks,
         isStepsOnlyInSight,
     } = useSelector(state => state.app);
     const dispatch = useDispatch();
@@ -665,7 +674,6 @@ const Settings = () => {
     const onSwitchIsUserControlBulletDirection = () => dispatch(setIspUserControlBulletDirection(!isUserControlBulletDirection))
     const onSwitchBigBulletImage = () => dispatch(setIsBigBulletsImageEnabled(!isBigBulletsImageEnabled))
     const onChangeAllEnemyVisible = () => dispatch(setIsVisibleAllEnemy(!isVisibleAllEnemy))
-    const onChangeSeeBehindBlocks = () => dispatch(setIsSeeBehindBlocks(!isSeeBehindBlocks))
     const onChangeStepsOnlyInSight = () => dispatch(setIsStepsOnlyInSight(!isStepsOnlyInSight))
 
     return (
@@ -691,7 +699,6 @@ const Settings = () => {
                               onClick={onSwitchIsUserControlBulletDirection}/>
                 <SettingsItem is={isBigBulletsImageEnabled} label="Big bullets" onClick={onSwitchBigBulletImage}/>
                 <SettingsItem is={isVisibleAllEnemy} label="All enemies visible" onClick={onChangeAllEnemyVisible}/>
-                <SettingsItem is={isSeeBehindBlocks} label="See behind blocks" onClick={onChangeSeeBehindBlocks}/>
                 <SettingsItem is={isStepsOnlyInSight} label="Enemy steps only with no blocks between"
                               onClick={onChangeStepsOnlyInSight}/>
                 <MoreLessWrapper>

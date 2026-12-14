@@ -5,6 +5,8 @@ import {game} from './game';
 import {style} from './settings';
 import {drawTracer} from './sprites';
 
+const HIT_STEP = 4;   // px between hit checks along a bullet's way
+
 export default class Bullet {
     constructor(fromX, fromY, angle, weapon, ownerType) {
         this.startX = fromX; // we need to calculate max distance
@@ -36,26 +38,48 @@ export default class Bullet {
         }
     }
 
+    /**
+     * One frame of flight. Hits are checked every HIT_STEP px along the way, not only where the bullet lands,
+     * so a fast bullet never jumps over a small animal. On the first frame the way starts at the shooter's body,
+     * not at the muzzle: an animal biting the shooter (closer than the barrel) is hit too, by any gun.
+     */
     fly() {
         const angle = game.isUserControlBulletDirection && this.ownerType === UNIT_TYPE.USER ? game.user.angle : this.angle;
-        this.lastX = this.lastX + Math.cos(angle) * this.flyStep;
-        this.lastY = this.lastY + Math.sin(angle) * this.flyStep;
-
-        if (this.isMaxDistance() && game.isBulletFlyLimited) {
+        const muzzleX = this.lastX, muzzleY = this.lastY;
+        const toX = this.lastX + Math.cos(angle) * this.flyStep;
+        const toY = this.lastY + Math.sin(angle) * this.flyStep;
+        const first = !this.hasFlown;
+        this.hasFlown = true;
+        const fromX = first && this.shooter ? this.shooter.x : muzzleX;
+        const fromY = first && this.shooter ? this.shooter.y : muzzleY;
+        const barrel = Math.hypot(muzzleX - fromX, muzzleY - fromY);   // the part inside the gun: no wall checks
+        const length = Math.hypot(toX - fromX, toY - fromY);
+        const steps = Math.max(1, Math.ceil(length / HIT_STEP));
+        for (let i = 1; i <= steps && !this.isDead; i++) {
+            const t = i / steps;
+            this.lastX = fromX + (toX - fromX) * t;
+            this.lastY = fromY + (toY - fromY) * t;
+            this.checkHits(length * t <= barrel);
+        }
+        if (!this.isDead && this.isMaxDistance() && game.isBulletFlyLimited) {
             this.isDead = true;
-            return;
         }
+    }
 
-        // only walls stop bullets: they fly between the branches of trees and through fog
-        const _isOnBlock = isOnBlock(this.lastX, this.lastY, style.bullet.radius, BLOCKS.WALL);
-        const _isOutOfX = isOutOfRange(this.lastX, 0, game.worldWidth)
-        const _isOutY = isOutOfRange(this.lastY, 0, game.worldHeight)
+    /** Whatever the bullet hits at its current point. inBarrel: still inside the gun - walls do not count yet. */
+    checkHits(inBarrel) {
+        if (!inBarrel) {
+            // only walls stop bullets: they fly between the branches of trees and through fog
+            const _isOnBlock = isOnBlock(this.lastX, this.lastY, style.bullet.radius, BLOCKS.WALL);
+            const _isOutOfX = isOutOfRange(this.lastX, 0, game.worldWidth)
+            const _isOutY = isOutOfRange(this.lastY, 0, game.worldHeight)
 
-        this.isKickedBox = _isOnBlock;
-        if (_isOnBlock) {
-            game.hitBlock(this.lastX, this.lastY, style.bullet.radius, this.damage);
+            this.isKickedBox = _isOnBlock;
+            if (_isOnBlock) {
+                game.hitBlock(this.lastX, this.lastY, style.bullet.radius, this.damage);
+            }
+            this.isDead = _isOnBlock || _isOutOfX || _isOutY;
         }
-        this.isDead = _isOnBlock || _isOutOfX || _isOutY;
 
         //For UNIT bullet check does it kick USER
         if (this.ownerType === UNIT_TYPE.UNIT && game.user.isBulletOn(this.lastX, this.lastY)) {

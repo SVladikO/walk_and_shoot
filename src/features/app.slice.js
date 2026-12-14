@@ -17,7 +17,6 @@ const defaultState = {
     isUserControlBulletDirection: false,
     isBigBulletsImageEnabled: false,
     isVisibleAllEnemy: false,
-    isSeeBehindBlocks: true,   // false: everything behind walls is hidden in shadow
     isStepsOnlyInSight: true,  // enemy footprints are seen only with no wall between you and them
     isAutoShoot: false,
     levels,
@@ -32,6 +31,7 @@ const defaultState = {
 // Saved state may come from an older version: fill in new fields from defaults.
 const saved = LocalStorage.get(LOCAL_STORAGE_KEY.REDUX_STATE)?.app || {};
 const {isUserSoundEnabled, isEnemySoundEnabled, ...savedState} = saved;
+delete savedState.isSeeBehindBlocks;   // an old setting, gone: walls always hide what is behind them
 const state = {...defaultState, ...savedState};
 // Results saved before there were several missions belong to the first mission.
 const progressKeys = Object.keys(state.missionProgress || {});
@@ -138,10 +138,6 @@ const appSlice = createSlice({
             state.isVisibleAllEnemy = payload;
             game.isVisibleAllEnemy = payload;
         },
-        setIsSeeBehindBlocks: (state, {payload}) => {
-            state.isSeeBehindBlocks = payload;
-            game.isSeeBehindBlocks = payload;
-        },
         setIsStepsOnlyInSight: (state, {payload}) => {
             state.isStepsOnlyInSight = payload;
             game.isStepsOnlyInSight = payload;
@@ -176,7 +172,6 @@ export const {
     setIspUserControlBulletDirection,
     setIsBigBulletsImageEnabled,
     setIsVisibleAllEnemy,
-    setIsSeeBehindBlocks,
     setIsStepsOnlyInSight,
     setIsAutoShoot,
 } = appSlice.actions;

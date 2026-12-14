@@ -69,7 +69,10 @@ const FOLLOW_PATH_TIME = 1000;  // ms between two path searches of a pack member
 const THINK_TIME = 1000;      // ms between looks around for prey / danger
 const GROUP_RADIUS = 260;     // px - group members this close join a fight or a run
 const GIVE_UP_DISTANCE = 650; // px - a chase ends when the target gets this far
+const SWITCH_MARGIN = 16;     // px - a critter turns to another target only when it is this much closer
 const BODY = {user: 20};
+const FIGHTERS = [CRITTER.WOLF];   // a blast close by: wolves attack, raccoons and rats run
+const BLAST_NO_SLEEP_TIME = 30000; // ms - after a blast close by a critter does not lie down to sleep
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const randInt = (min, max) => Math.floor(rand(min, max + 1));
@@ -166,6 +169,7 @@ export class Critter {
     }
 
     sleep(now) {
+        if (now < (this.noSleepUntil || 0)) return;   // a blast close by: too restless to sleep
         this.trip = null;
         this.state = STATE.SLEEP;
         this.wakeAt = now + rand(12000, 35000);
@@ -218,10 +222,24 @@ export class Critter {
         const now = performance.now();
         const isPredator = attacker?.isCritter && PREDATORS[this.kind].includes(attacker.kind);
         if (attacker && isAlive(attacker) && !isPredator) {
-            this.attack(attacker, now);   // fights back, the pack joins in
+            // fights back - the closest one it sees, it does not know who hurt it; the pack joins in
+            this.attack(this.closerTarget(attacker) || attacker, now);
         } else {
             this.flee(from || attacker || this, now);
         }
+    }
+
+    /**
+     * A grenade or a mine went off close by (x, y): awake and not sleeping for a while.
+     * A wolf goes for the closest one it sees; a raccoon or a rat runs (so does a wolf that sees nobody).
+     */
+    onBlastNear(x, y, now) {
+        if (this.isDead()) return;
+        this.noSleepUntil = now + BLAST_NO_SLEEP_TIME;
+        if (this.state === STATE.ATTACK) return;
+        const target = FIGHTERS.includes(this.kind) ? this.closerTarget(null) : null;
+        if (target) this.attack(target, now);
+        else this.flee({x, y}, now);
     }
 
     /** A shot or an explosion was heard. shooter: who fired (may be null). */
@@ -241,6 +259,7 @@ export class Critter {
     update(now) {
         if (this.isDead()) return;
         if (this.biteFlash > 0) this.biteFlash -= 1;
+        if (this.shockedUntil > now) return;   // stunned by a shock grenade / mine: stands twitching
 
         switch (this.state) {
             case STATE.SLEEP:
@@ -364,7 +383,25 @@ export class Critter {
         return leader && leader !== this ? leader : null;
     }
 
+    /** Someone it sees (not its pack, not what hunts it) clearly closer than `current`, or null. */
+    closerTarget(current) {
+        const gapTo = other => Math.hypot(other.x - this.x, other.y - this.y) - bodyRadius(other);
+        const limit = current ? gapTo(current) - SWITCH_MARGIN : Infinity;
+        const predators = PREDATORS[this.kind];
+        return [game.user, ...game.enemies, ...game.critters.list]
+            .filter(other => other !== this && other !== current && isAlive(other)
+                && !(other.isCritter && (other.group === this.group || predators.includes(other.kind))))
+            .map(other => ({other, gap: gapTo(other)}))
+            .filter(({gap}) => gap < limit)
+            .sort((a, b) => a.gap - b.gap)
+            .find(({other}) => isLineClear(this.x, this.y, other.x, other.y, 1, BLOCKS.VIEW))?.other || null;
+    }
+
     updateAttack(now) {
+        if (this.target && isAlive(this.target)) {
+            const closer = this.closerTarget(this.target);
+            if (closer) this.attack(closer, now, false);   // someone closer came into sight
+        }
         const target = this.target;
         const distance = target ? Math.hypot(target.x - this.x, target.y - this.y) : Infinity;
         if (!isAlive(target) || distance > GIVE_UP_DISTANCE || now > this.giveUpAt) {

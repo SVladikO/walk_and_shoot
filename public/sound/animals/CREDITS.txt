@@ -1,0 +1,46 @@
+Animal sounds from Freesound (freesound.org), all CC0 1.0 (public domain, no credit required).
+Downloaded 2026-12-14 as Freesound previews, cut to the loudest part (attack 1.2 s, flee 0.8 s, die 1.5 s),
+made mono, peak -1 dB. File: <animal>_<event>_<n>.mp3; n = 1 is the one used by default.
+
+wolf_flee_1.mp3         Dog Long Greeting Yelp                              by qubodup                https://freesound.org/people/qubodup/sounds/827539/   from 0.68 s
+wolf_flee_2.mp3         bark yelp dog small int.flac                        by kyles                  https://freesound.org/people/kyles/sounds/452180/   from 0.75 s
+wolf_flee_3.mp3         Dog's Yelping 7                                     by unfa                   https://freesound.org/people/unfa/sounds/160478/   from 7.53 s
+wolf_die_1.mp3          dog small whimper +run.flac                         by kyles                  https://freesound.org/people/kyles/sounds/452202/   from 2.38 s
+wolf_die_2.mp3          dog crying.wav                                      by jocelynlopez           https://freesound.org/people/jocelynlopez/sounds/635114/   from 2.60 s
+wolf_die_3.mp3          Dog whine                                           by T_saurus               https://freesound.org/people/T_saurus/sounds/742053/   from 8.62 s
+raccoon_attack_1.mp3    180907 Raccoons, hiss growl sniff attack TORONTO.f  by TRP                    https://freesound.org/people/TRP/sounds/571212/   from 74.30 s
+raccoon_attack_2.mp3    Angry Raccoon                                       by flumpytripod           https://freesound.org/people/flumpytripod/sounds/828793/   from 9.55 s
+raccoon_attack_3.mp3    180530 Raccoons, scream growl bark whine, falls ou  by TRP                    https://freesound.org/people/TRP/sounds/570989/   from 14.28 s
+raccoon_flee_1.mp3      racoon gecker.wav                                   by h_sylvan               https://freesound.org/people/h_sylvan/sounds/637445/   from 0.60 s
+raccoon_flee_2.mp3      230127 Raccoon calls, noisy world, EMT272s, roof,   by TRP                    https://freesound.org/people/TRP/sounds/717839/   from 7.97 s
+raccoon_flee_3.mp3      120827 Raccoon, bark, screech, yelp, squeal, backy  by TRP                    https://freesound.org/people/TRP/sounds/616622/   from 43.12 s
+raccoon_die_1.mp3       180530 Raccoons, scream growl bark whine, falls ou  by TRP                    https://freesound.org/people/TRP/sounds/570989/   from 14.28 s
+raccoon_die_2.mp3       120827 Raccoon, bark, screech, yelp, squeal, backy  by TRP                    https://freesound.org/people/TRP/sounds/616622/   from 0.72 s
+raccoon_die_3.mp3       Angry Raccoon                                       by flumpytripod           https://freesound.org/people/flumpytripod/sounds/828793/   from 9.25 s
+rat_attack_1.mp3        Rat.ogg                                             by egomassive             https://freesound.org/people/egomassive/sounds/536753/
+rat_attack_2.mp3        rat-squeak.wav                                      by toefur                 https://freesound.org/people/toefur/sounds/288941/   from 0.25 s
+rat_attack_3.mp3        squeak.wav                                          by semccab                https://freesound.org/people/semccab/sounds/154381/
+rat_flee_1.mp3          Rodents - Brown Rats; Several Babies Squeaking, Cl  by TheKingOfGeeks360      https://freesound.org/people/TheKingOfGeeks360/sounds/841571/   from 1.48 s
+rat_flee_2.mp3          Rats.mp3                                            by Sycoraxi               https://freesound.org/people/Sycoraxi/sounds/134791/   from 3.12 s
+rat_flee_3.mp3          ratSqueak.wav                                       by Zabuhailo              https://freesound.org/people/Zabuhailo/sounds/143125/   from 7.33 s
+rat_die_1.mp3           16_Ratón_chillando.wav                              by JoseAgudelo            https://freesound.org/people/JoseAgudelo/sounds/472399/
+rat_die_2.mp3           Screech                                             by Phorgador              https://freesound.org/people/Phorgador/sounds/788212/   from 0.25 s
+rat_die_3.mp3           ratty squeaks.wav                                   by Reitanna               https://freesound.org/people/Reitanna/sounds/217767/   from 3.35 s
+tiger_attack_1.mp3      Tiger roar female                                   by eZZin                  https://freesound.org/people/eZZin/sounds/811790/
+tiger_attack_2.mp3      Tiger Roar                                          by lauramellis            https://freesound.org/people/lauramellis/sounds/263115/   from 1.02 s
+tiger_attack_3.mp3      tiger, roar, growl, wild                            by FALL-E                 https://freesound.org/people/FALL-E/sounds/696476/   from 14.57 s
+tiger_die_1.mp3         Tiger Growl                                         by peenois                https://freesound.org/people/peenois/sounds/496131/   from 6.53 s
+tiger_die_2.mp3         Angry tiger.wav                                     by schots                 https://freesound.org/people/schots/sounds/439280/   from 23.23 s
+tiger_die_3.mp3         tiger, roar, growl, wild                            by FALL-E                 https://freesound.org/people/FALL-E/sounds/696476/   from 14.57 s
+bear_attack_1.mp3       R19-13-Bear Roaring.wav                             by craigsmith             https://freesound.org/people/craigsmith/sounds/479825/   from 0.33 s
+bear_attack_2.mp3       bear_mad.wav                                        by Asteroiderer           https://freesound.org/people/Asteroiderer/sounds/439441/   from 4.78 s
+bear_attack_3.mp3       Bear Angry Growl                                    by celldroid              https://freesound.org/people/celldroid/sounds/763026/   from 2.85 s
+bear_die_1.mp3          Grizzly Bear growl eating                           by Nivatius               https://freesound.org/people/Nivatius/sounds/519599/   from 10.45 s
+bear_die_2.mp3          Bear Angry Growl                                    by celldroid              https://freesound.org/people/celldroid/sounds/763026/   from 2.75 s
+bear_die_3.mp3          Growl                                               by Cromell                https://freesound.org/people/Cromell/sounds/771873/
+elephant_attack_1.mp3   Angry Elephant.aiff                                 by Danjocross             https://freesound.org/people/Danjocross/sounds/507467/   from 1.55 s
+elephant_attack_2.mp3   Elephant Trumpets Growls.flac                       by D.jones                https://freesound.org/people/D.jones/sounds/527845/   from 0.07 s
+elephant_attack_3.mp3   R01-34-Elephant trumpet.wav                         by craigsmith             https://freesound.org/people/craigsmith/sounds/479814/   from 24.50 s
+elephant_die_1.mp3      elephant_sad.wav                                    by Brazilio123            https://freesound.org/people/Brazilio123/sounds/663855/   from 4.70 s
+elephant_die_2.mp3      elephant-screaming-0-25                             by PUMIQUXT               https://freesound.org/people/PUMIQUXT/sounds/849573/   from 14.25 s
+elephant_die_3.mp3      Elephant scream.wav                                 by Jasher70               https://freesound.org/people/Jasher70/sounds/139052/

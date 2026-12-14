@@ -98,6 +98,7 @@ export const HEAR_STEPS_DISTANCE = 20; // px - steps behind the back (out of the
 const STEP_SOUND_TIME = 150;           // ms - a unit that moved this recently makes step sounds
 const FIGHT_GIVE_UP_DISTANCE = 700;    // px - an animal stops chasing when the foe gets this far
 const FIGHT_GIVE_UP_TIME = 15000;      // ms - and after this long
+const SWITCH_FOE_MARGIN = 24;         // px - an animal turns to another foe only when it is this much closer
 const HERD_DISTANCE = 4;               // cells - herd animals this close at the start make one herd
 const HERD_KEEP_UP = 110;              // px - a herd member walks back to the leader when this far
 const USER_BODY = 20;                  // px - the player's body radius for animal fights
@@ -114,6 +115,7 @@ const TERRITORY_CELLS = 2.2;            // cells around the resting spot an anim
 const TERRITORY_GIVE_UP_TIME = 7000;    // ms a territory fight lasts at most
 const FLEE_HEALTH = 0.3;                // share of health: below it an animal runs from another animal
 const FLEE_TIME = 3500;                 // ms of running away
+const BLAST_NO_SLEEP_TIME = 30000;      // ms - after a blast close by an animal does not lie down to sleep
 const rand = (min, max) => min + Math.random() * (max - min);
 const WATCH_TIME = 250;                 // ms - seen by the player this recently counts as "in view now"
 
@@ -342,6 +344,7 @@ export class Enemy extends Unit {
     }
 
     fallAsleep(now, until = now + rand(SLEEP_TIME[0], SLEEP_TIME[1])) {
+        if (now < (this.noSleepUntil || 0)) return;   // a blast close by: too restless to sleep
         this.sleeping = true;
         this.sleepUntil = until;
         this.roamTarget = null;
@@ -354,6 +357,29 @@ export class Enemy extends Unit {
         this.sleeping = false;
         this.nextRoamAt = now + rand(ROAM_REST[0], ROAM_REST[1]);
         this.voice('attack', 4000);   // a grumpy growl
+    }
+
+    /**
+     * A grenade or a mine went off close by (x, y): awake and not sleeping for a while.
+     * A dangerous animal (with an aggression radius: cats, bears) goes for the closest foe it sees,
+     * an elephant / mammoth runs from the blast. One that already fights or runs goes on with that.
+     */
+    onBlastNear(x, y, now) {
+        if (this.isDead()) return;
+        this.noSleepUntil = now + BLAST_NO_SLEEP_TIME;
+        this.wakeUp(now);
+        if (this.foe || now < this.fleeUntil) return;
+        if (this.config.aggroRadius) {
+            const foe = this.closerFoe(null);
+            if (foe) {
+                this.territorial = false;
+                this.fight(foe, now);
+            }
+            return;
+        }
+        this.fleeFrom = {x, y};
+        this.fleeUntil = now + FLEE_TIME;
+        this.voice('flee', 2000);
     }
 
     /** Someone walks right up to a sleeper (the player only if moving: you can sneak past). */
@@ -652,13 +678,27 @@ export class Enemy extends Unit {
         }
     }
 
-    /** Hurt by someone (a bullet, a blast, a bite): fight back. */
+    /**
+     * A foe it sees that is clearly closer than `current` (null when there is none).
+     * An animal goes for the closest one: it does not know who shot it.
+     */
+    closerFoe(current) {
+        const limit = current ? this.gapTo(current) - SWITCH_FOE_MARGIN : Infinity;
+        return this.animalFoes()
+            .filter(other => other !== current && (other === game.user || isOnScreen(other)))
+            .map(other => ({other, gap: this.gapTo(other)}))
+            .filter(({gap}) => gap < limit)
+            .sort((a, b) => a.gap - b.gap)
+            .find(({other}) => isLineClear(this.x, this.y, other.x, other.y, 1, BLOCKS.VIEW))?.other || null;
+    }
+
+    /** Hurt by someone (a bullet, a blast, a bite): fight - the closest foe it sees, not always the attacker. */
     onAttacked(attacker) {
         if (this.isDead() || !attacker || attacker === this) return;
         this.wakeUp(performance.now());
         if (performance.now() < this.fleeUntil) return;   // running away: no fighting back
         this.territorial = false;
-        this.fight(attacker);
+        this.fight(this.closerFoe(attacker) || attacker);
     }
 
     updateAnimal(dt, now) {
@@ -692,6 +732,14 @@ export class Enemy extends Unit {
             const center = this.territoryCenter();
             if (Math.hypot(this.foe.x - center.x, this.foe.y - center.y) > this.territoryRadius() * 1.6) {
                 this.foe = null;
+            }
+        }
+        // someone clearly closer came into sight: go for it instead
+        if (this.foe) {
+            const closer = this.closerFoe(this.foe);
+            if (closer) {
+                this.territorial = false;
+                this.fight(closer, now, false);
             }
         }
         // badly hurt in a fight with another animal: run
@@ -1110,12 +1158,30 @@ export function getEnemyGunTypes(levelEnemies) {
  * Create mission enemies from parsed level data ({kind, index, facing, ...}).
  */
 export function createMissionEnemies(levelEnemies) {
-    const enemies = levelEnemies.map(({index, ...options}) => {
-        const {x, y} = game.grid.center(index);
+    const enemies = levelEnemies.map(({index, offset, ...options}) => {
+        const {x, y} = offset ? spotNear(index, offset) : game.grid.center(index);
         return new Enemy(x, y, options);
     });
     makeHerds(enemies);
     return enemies;
+}
+
+/**
+ * A free spot `offset.distance` px from the middle of the cell, at `offset.angle`; when that one is in a wall,
+ * a tree or a hazard, other angles and shorter distances (down to the cell middle itself).
+ */
+function spotNear(index, {distance, angle}) {
+    const grid = game.grid;
+    const center = grid.center(index);
+    for (const share of [1, 0.66, 0.33]) {
+        for (let turn = 0; turn < 8; turn++) {
+            const a = angle + turn * Math.PI / 4;
+            const x = center.x + Math.cos(a) * distance * share;
+            const y = center.y + Math.sin(a) * distance * share;
+            if (!isOnBlock(x, y, BODY_RADIUS) && grid.isFree(grid.cellOf(x, y))) return {x, y};
+        }
+    }
+    return center;
 }
 
 /** The free cell on the map border closest to (x, y), or null. */

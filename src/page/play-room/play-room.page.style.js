@@ -376,8 +376,8 @@ export const ZoomPanel = styled.div`
 `;
 
 const bannerFade = keyframes`
-    0% { opacity: 0; transform: translate(-50%, 12px); }
-    10% { opacity: 1; transform: translate(-50%, 0); }
+    0% { opacity: 0; }
+    10% { opacity: 1; }
     80% { opacity: 1; }
     100% { opacity: 0; visibility: hidden; }
 `;
@@ -409,39 +409,39 @@ export const GameNotice = styled.div`
     animation: ${noticeFade} 4s ease forwards;
 `;
 
-/** Level name and brief, shown for a few seconds when a mission level starts: bottom center, over the guns. */
+/** Level name and brief, shown for a few seconds when a mission level starts: small, bottom left, it only fades. */
 export const LevelBanner = styled.div`
     ${displayFont};
     position: absolute;
-    bottom: 30px;
-    left: 50%;
+    bottom: 16px;
+    left: 110px;   // right of the grenades and mines column
     z-index: 2;
-    max-width: min(560px, calc(100vw - 40px));
-    padding: 12px 28px 14px;
-    text-align: center;
+    max-width: min(280px, calc(100vw - 40px));
+    padding: 6px 14px 7px;
+    text-align: left;
     color: ${colors.cream};
     background: rgba(20, 41, 43, 0.88);
-    border: 3px solid ${colors.cream};
-    border-radius: 10px;
+    border: 2px solid ${colors.cream};
+    border-radius: 6px;
     pointer-events: none;
     animation: ${bannerFade} 5s ease forwards;
 
     small {
-        font-size: 18px;
+        font-size: 9px;
         color: ${colors.sand};
     }
 
     div {
-        font-size: 44px;
+        font-size: 22px;
         line-height: 1;
         font-style: italic;
-        text-shadow: 2px 2px 0 ${colors.red};
+        text-shadow: 1px 1px 0 ${colors.red};
     }
 
     p {
-        margin: 6px 0 0;
+        margin: 3px 0 0;
         font-family: system-ui, sans-serif;
-        font-size: 15px;
+        font-size: 8px;
         letter-spacing: 0;
     }
 `;
@@ -555,6 +555,40 @@ export const ExplosiveCounter = styled.div`
         border-radius: 3px;
         opacity: 0.7;
     }
+`;
+
+/** Grenades and mines, one under the other, in the bottom left corner of the board. */
+export const ExplosivesDockWrapper = styled.div`
+    position: absolute;
+    left: 6px;
+    bottom: 16px;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+
+    & > div {
+        align-items: stretch;   // counters and tags of one width
+    }
+`;
+
+/** The level number, top center over the board. */
+export const LevelNumber = styled.div`
+    ${panel};
+    ${displayFont};
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 35px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 2px 14px;
+    color: ${colors.cream};
+    font-size: 20px;
+    white-space: nowrap;
 `;
 
 /** Explosive counter with its damage tag under it, like the gun slots. */

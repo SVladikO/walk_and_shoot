@@ -8,7 +8,7 @@
  *  - fog (fogIds): fog or smoke - blocks sight only: you walk into it and nobody sees you there,
  *    while from inside you still see out (sight checks skip the viewer's own fog patch, see fogPatchAt),
  *  - grass (grassIds): just ground, blocks nothing,
- *  - hazard (hazards: [{index, type}]): a pit, quicksand, swamp or thin ice - anyone who steps in dies.
+ *  - hazard (hazards: [{index, type}]): quicksand, a swamp or thin ice - anyone who steps in dies.
  *    Nothing stops a step into it, but planned ways (path finding, straight moves to a target) go around it.
  * Checks take a `kind` of blocking: 'walk' (walls + trees), 'view' (walls + fog), 'wall' (walls only),
  * 'safe' (walls + trees + hazards: where enemies and animals plan to go).
