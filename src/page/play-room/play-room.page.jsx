@@ -760,7 +760,7 @@ const LevelCompletePopup = ({level, result, onRetry, onNext}) => {
     return (
         <Overlay>
             <Popup>
-                <Title>{hasNext ? 'LEVEL COMPLETE' : 'MISSION COMPLETE'}</Title>
+                <Title>{hasNext ? `LEVEL ${level.levelIndex + 1} COMPLETE` : 'MISSION COMPLETE'}</Title>
                 <ResultStars aria-label={`${result.stars} of 3 stars`}>
                     {[1, 2, 3].map(star => <span key={star} data-on={star <= result.stars}>★</span>)}
                 </ResultStars>

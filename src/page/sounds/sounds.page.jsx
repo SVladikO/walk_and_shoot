@@ -13,10 +13,11 @@ import {playAnnoyingSound, playBlast} from "../../utils/explosion-sound";
 import {playThunder} from "../../utils/lightning";
 import {playPickupChime} from "../../utils/pickup-effects";
 import {BOTTLE} from "../../utils/pickups";
+import {playStepWalk, STEP_LOUDNESS, STEP_SURFACE} from "../../utils/step-sounds";
 
 /**
  * Sound check (/sounds): every sound of the game with its ID, what uses it, and a button to play it.
- * IDs: 1xx guns, 2xx animals, 3xx grenades and explosions, 4xx other.
+ * IDs: 1xx guns, 2xx animals, 3xx grenades and explosions, 4xx other, 5xx footsteps.
  */
 
 const WEAPONS = Object.entries(guns).filter(([key]) => key.startsWith('weapon_')).map(([, weapon]) => weapon);
@@ -93,6 +94,17 @@ const GROUPS = [
             synthSound(321, 'Classic explosion: thump, roar, crack, debris', 'Rockets (player and enemy), normal mines',
                 (ctx, out, t) => playBlast(ctx, out, t, 1.4)),
             synthSound(322, 'Dud: click, pff and a short pshhhh hiss', '5% of all grenades, both kinds', playAnnoyingSound),
+        ],
+    },
+    {
+        title: 'Footsteps (as loud as the player\'s own steps)',
+        sounds: [
+            synthSound(501, 'Sand steps: a short scuff of sand', 'Not used',
+                (ctx, out, t) => playStepWalk(ctx, out, t, STEP_SURFACE.SAND), STEP_LOUDNESS * 0.25),
+            synthSound(502, 'Snow steps: a light crunch with a little squeak', 'Player walking in snow missions',
+                (ctx, out, t) => playStepWalk(ctx, out, t, STEP_SURFACE.SNOW), STEP_LOUDNESS * 0.25),
+            synthSound(503, 'Land steps: a soft tap and a crackle of dry leaves', 'Player walking in desert and jungle missions',
+                (ctx, out, t) => playStepWalk(ctx, out, t, STEP_SURFACE.LAND), STEP_LOUDNESS * 0.25),
         ],
     },
     {
