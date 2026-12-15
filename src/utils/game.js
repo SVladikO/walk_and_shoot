@@ -1,5 +1,7 @@
 import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
 import {style} from './settings';
+import {createShield, doesLineCrossShield, drainShield, drawShield, isInsideShield, isOnShield, pushOutOfShield,
+    START_SHIELDS} from './shield';
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
 import {themedSkin} from "./sprites";
@@ -114,6 +116,53 @@ function getUserCoordinatesFromPosition({colIndex, rowIndex}, {screenStepX, scre
     }
 }
 
+/**
+ * Two wall blocks for cover right next to the player's start (missions, not the range):
+ * one cell toward the nearest enemy plus a side cell. Never on anything else, never cutting a way.
+ */
+function coverBlocks(level) {
+    const start = level.userStartIndex;
+    if (!level.isMission || level.isRange || start === undefined || !level.enemies?.length) return [];
+    const cols = level.cols || 16, rows = level.rows || 8, total = cols * rows;
+    const col = i => i % cols, row = i => Math.floor(i / cols);
+    const taken = new Set([start, level.exitIndex, ...(level.blockIds || []), ...(level.treeIds || []),
+        ...(level.healthIds || []), ...(level.damageIds || []), ...(level.hazards || []).map(h => h.index),
+        ...level.enemies.map(e => e.index)]);
+    const nearest = level.enemies.reduce((a, b) =>
+        Math.hypot(col(a.index) - col(start), row(a.index) - row(start))
+        <= Math.hypot(col(b.index) - col(start), row(b.index) - row(start)) ? a : b);
+    const dx = Math.sign(col(nearest.index) - col(start)), dy = Math.sign(row(nearest.index) - row(start));
+    const at = (c, r) => (c >= 0 && c < cols && r >= 0 && r < rows ? r * cols + c : -1);
+    const c0 = col(start), r0 = row(start);
+    // front cell first, then its sides, then the other neighbours
+    const order = [[dx, dy], [dx || 1, dy ? dy : 1], [dx || -1, dy ? dy : -1], [dx, 0], [0, dy],
+        [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+        .filter(([x, y]) => x || y).map(([x, y]) => at(c0 + x, r0 + y));
+    const wall = new Set([...(level.blockIds || []), ...(level.treeIds || [])]);
+    const reachesAll = extra => {
+        const seen = new Set([start]);
+        const queue = [start];
+        while (queue.length) {
+            const i = queue.pop();
+            [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([x, y]) => {
+                const n = at(col(i) + x, row(i) + y);
+                if (n < 0 || seen.has(n) || wall.has(n) || extra.has(n)) return;
+                seen.add(n);
+                queue.push(n);
+            });
+        }
+        return level.enemies.every(e => seen.has(e.index)) && (level.exitIndex < 0 || level.exitIndex === undefined
+            || seen.has(level.exitIndex));
+    };
+    const picked = new Set();
+    for (const i of order) {
+        if (picked.size === 2) break;
+        if (i < 0 || i >= total || taken.has(i) || picked.has(i)) continue;
+        if (reachesAll(new Set([...picked, i]))) picked.add(i);
+    }
+    return [...picked];
+}
+
 class Game {
     // The saved zoom is known before the first level starts: the header zoom label reads it on its first render.
     zoom = loadZoom();
@@ -193,7 +242,9 @@ class Game {
         window.cancelAnimationFrame(this.myReqId)
     }
 
-    start(level) {
+    /** waiting: draw the level but keep it still until go() (the gun choice before a level). */
+    start(level, {waiting = false} = {}) {
+        this.waiting = waiting;
         /**
          * We need this one to build block per level.
          * We cut bord on 16 horizontally, 8 vertically.
@@ -210,7 +261,7 @@ class Game {
         this.isFinished = false;
         this.level = level;
         this.grid = createGrid({
-            blockIds: level.blockIds,
+            blockIds: [...(level.blockIds || []), ...coverBlocks(level)],
             treeIds: level.treeIds,
             fogIds: level.fogIds,
             grassIds: level.grassIds,
@@ -290,7 +341,7 @@ class Game {
         this.gifts = level.isRange ? [] : createGifts(this.grid, this.grid.cellOf(this.user.x, this.user.y),
             [level.exitIndex, ...(level.healthIds || []), ...(level.damageIds || [])]);
         this.damageBoostUntil = 0;      // in play time (this.elapsed)
-        this.carriedHealthBottles = 0;  // health bottles in the bag (HUD)
+        this.carriedHealthBottles = level.isRange ? 0 : 1;  // health bottles in the bag (HUD): every level starts with one
         // Mission: only the start guns, more are taken from killed gangsters. Classic: every gun.
         this.ownedWeapons = new Set(level.isMission ? level.startGuns : WEAPONS.map(weapon => weapon.type));
         this.droppedGuns = [];
@@ -311,6 +362,8 @@ class Game {
         this.shockMineCount = level.startShockMines ?? START_SHOCK_MINES;
         this.grenades = [];
         this.mines = [];
+        this.shields = [];              // half-circle shields on the ground, see shield.js
+        this.shieldCount = level.startShields ?? START_SHIELDS;
         this.arcs = [];                 // lightning arcs of shock grenades / mines
         this.shockBursts = [];          // electric explosions, see createShockBlast()
         // Raccoons, wolves and rats: more of them on harder levels.
@@ -678,6 +731,12 @@ class Game {
         this.onSetIsUserDead(true)
     }
 
+    /** Gun chosen: the level runs. */
+    go() {
+        this.waiting = false;
+        this.lastFrameAt = performance.now();
+    }
+
     /** Stop the loop and input without reporting anything. */
     halt() {
         this.inPlay = false;
@@ -736,6 +795,8 @@ class Game {
             this.grenadeCount += bottle.count;
         } else if (bottle.type === BOTTLE.MINE) {
             this.mineCount += bottle.count;
+        } else if (bottle.type === BOTTLE.SHIELD) {
+            this.shieldCount += bottle.count;
         } else {
             this.carriedHealthBottles += bottle.count || 1;
         }
@@ -805,6 +866,54 @@ class Game {
         this.grenades.push(createGrenade(user.x, user.y, this.mousePositionX, this.mousePositionY, performance.now(), UNIT_TYPE.USER));
     }
 
+    /** Set a shield in front of the player, facing the mouse (key F). */
+    placeShield() {
+        const user = this.user;
+        if (!this.inPlay || !user || user.isDead() || this.shieldCount <= 0) return;
+        this.shieldCount -= 1;
+        const angle = Math.atan2(this.mousePositionY - user.y, this.mousePositionX - user.x);
+        this.shields.push(createShield(user.x, user.y, angle, UNIT_TYPE.USER, performance.now()));
+    }
+
+    /** A gangster sets his shield facing the player. */
+    placeEnemyShield(enemy) {
+        if (!this.inPlay) return;
+        const angle = Math.atan2(this.user.y - enemy.y, this.user.x - enemy.x);
+        this.shields.push(createShield(enemy.x, enemy.y, angle, UNIT_TYPE.UNIT, performance.now()));
+    }
+
+    /** A hit on a shield: it loses that much health. */
+    hitShield(shield, damage, now = performance.now()) {
+        shield.health -= damage;
+        shield.hitAt = now;
+    }
+
+    /**
+     * The shield a shot at (x, y) runs into, if any. A shot fired from inside a shield's circle passes it:
+     * the one hiding behind it can shoot out.
+     */
+    shieldAt(x, y, fromX, fromY) {
+        return this.shields.find(shield => shield.health > 0
+            && !isInsideShield(shield, fromX, fromY) && isOnShield(shield, x, y)) || null;
+    }
+
+    /** The shield between a blast at (x, y) and a unit at (tx, ty), if any: it takes the blast for the unit. */
+    shieldBetween(x, y, tx, ty) {
+        return this.shields.find(shield => shield.health > 0 && !isInsideShield(shield, x, y)
+            && doesLineCrossShield(shield, x, y, tx, ty)) || null;
+    }
+
+    /** Shields drain, break, and keep animals out. */
+    updateShields(dt) {
+        this.shields.forEach(shield => drainShield(shield, dt));
+        this.shields = this.shields.filter(shield => shield.health > 0);
+        if (!this.shields.length) return;
+        this.enemies.forEach(enemy => {
+            if (!enemy.isAnimal || enemy.isDead()) return;
+            this.shields.forEach(shield => pushOutOfShield(shield, enemy, enemyBody(enemy)));
+        });
+    }
+
     /** Put a mine under the player (key X). */
     placeMine() {
         const user = this.user;
@@ -813,6 +922,12 @@ class Game {
         }
         this.mineCount -= 1;
         this.mines.push(createMine(user.x, user.y, performance.now(), UNIT_TYPE.USER));
+    }
+
+    /** Right mouse button: a simple grenade while there are any, then electric ones. */
+    throwAnyGrenade() {
+        if (this.grenadeCount > 0 || this.range) this.throwGrenade();
+        else this.throwShockGrenade();
     }
 
     /** Throw a shock grenade to the mouse (key R). */
@@ -1253,6 +1368,15 @@ class Game {
             return damage * (1 - 0.5 * distance / radius);
         };
         this.explosions.push(createBlast(x, y, radius));
+        // a shield between the blast and a unit takes the damage for it (the biggest blocked hit)
+        const blocked = new Map();
+        const shielded = (unit, damage) => {
+            const shield = this.shieldBetween(x, y, unit.x, unit.y);
+            if (!shield) return false;
+            blocked.set(shield, Math.max(blocked.get(shield) || 0, damage));
+            return true;
+        };
+        const hitShields = () => blocked.forEach((damage, shield) => this.hitShield(shield, damage));
         this.setOffMinesNear(x, y, radius);
         playExplosionSound(x, y, Math.max(radius, 45), {loud, oddSound, soundVariant});
         this.shakeCamera(x, y);
@@ -1261,7 +1385,7 @@ class Game {
         // Own grenades and mines hurt the player too (selfDamage share).
         if (ownerType === UNIT_TYPE.USER && selfDamage > 0 && !this.user.isDead()) {
             const distance = blastGap(this.user, x, y, userBody());
-            if (distance <= radius) {
+            if (distance <= radius && !shielded(this.user, damageAt(distance) * selfDamage)) {
                 this.hurtUser(damageAt(distance) * selfDamage);
             }
         }
@@ -1272,19 +1396,21 @@ class Game {
         if (ownerType === UNIT_TYPE.UNIT) {
             this.critters.onNoise(x, y, soundDistance);
             const distance = blastGap(this.user, x, y, userBody());
-            if (distance <= radius && !this.user.isDead()) {
+            if (distance <= radius && !this.user.isDead() && !shielded(this.user, damageAt(distance))) {
                 this.hurtUser(damageAt(distance), {x, y});
             }
             this.enemies.forEach(enemy => {
                 const distance = blastGap(enemy, x, y, enemyBody(enemy));
                 // an enemy's rocket hurts animals too; a grenade (hurtsAll) everyone
                 if (enemy.isDead() || distance > radius || (!hurtsAll && !enemy.isAnimal)) return;
+                if (shielded(enemy, damageAt(distance))) return;
                 enemy.health -= damageAt(distance);
                 // an animal wakes up (it does not blame the player); a gangster gets alert
                 if (enemy.isAnimal) enemy.wakeUp?.(performance.now());
                 else enemy.onHit?.();
                 if (enemy.isDead()) enemy.killedByCritter = true;   // blown up by an enemy: not the player's kill
             });
+            hitShields();
             this.startleAnimals(x, y, radius);
             return;
         }
@@ -1292,10 +1418,12 @@ class Game {
             const distance = blastGap(enemy, x, y, enemyBody(enemy));
             if (enemy.isDead() || distance > radius) return;
             const damage = damageAt(distance) * multiplier;
+            if (shielded(enemy, damage)) return;
             enemy.health -= damage;
             this.onEnemyDamaged(enemy, damage, label || 'Explosion');
             enemy.onHit?.();
         });
+        hitShields();
         this.startleAnimals(x, y, radius);
         this.makeNoise(x, y, soundDistance);
     }
@@ -1330,7 +1458,10 @@ class Game {
         const user = this.user;
         if (!user.isDead()) {
             const distance = blastGap(user, x, y, userBody());
-            if (distance <= radius) {
+            const shield = distance <= radius && this.shieldBetween(x, y, user.x, user.y);
+            if (shield) {
+                this.hitShield(shield, damageAt(distance));
+            } else if (distance <= radius) {
                 arcTo(user.x, user.y);
                 this.hurtUser(damageAt(distance) * (byUser ? selfDamage : 1), byUser ? null : {x, y});
             }
@@ -1338,6 +1469,11 @@ class Game {
         this.enemies.forEach(enemy => {
             const distance = blastGap(enemy, x, y, enemyBody(enemy));
             if (enemy.isDead() || distance > radius) return;
+            const shield = this.shieldBetween(x, y, enemy.x, enemy.y);
+            if (shield) {
+                this.hitShield(shield, damageAt(distance));
+                return;
+            }
             arcTo(enemy.x, enemy.y);
             const damage = damageAt(distance) * (byUser ? this.getDamageMultiplier() : 1);
             enemy.health -= damage;
@@ -1379,8 +1515,11 @@ class Game {
         const now = performance.now();
         const dt = Math.min(50, now - this.lastFrameAt);   // pauses do not count
         this.lastFrameAt = now;
-        this.elapsed += dt;
+        // Waiting for the gun choice: the level is drawn, nothing moves, only the player turns to the mouse.
+        const waiting = this.waiting;
+        if (!waiting) this.elapsed += dt;
 
+        if (!waiting) {
         if (this.isHealing) {
             const user = this.user;
             user.health = Math.min(user.maxHealth, user.health + user.maxHealth * HEAL_SPEED * dt / 1000);
@@ -1392,6 +1531,7 @@ class Game {
         this.flyBullets.forEach(bullet => bullet.move());
         this.flyBullets = this.flyBullets.filter(bullet => !bullet.isDead);
         this.updateExplosives(now);
+        this.updateShields(dt);
         this.updatePendingStrikes();
         this.updateGifts(now);
         this.autoTakeBottles();
@@ -1449,6 +1589,7 @@ class Game {
                 this.stats.animals += 1;
             }
         });
+        }
         this.critters.list.forEach(critter => this.trackSteps(critter, now));
 
         this.enemies.forEach(enemy => this.trackSteps(enemy, now));
@@ -1469,11 +1610,12 @@ class Game {
                 drawBlockDamage(this.ctx, rect, Math.min(1, hits / BLOCK_HEALTH), index);
             }
         });
-        this.updateExitDoor(now);
+        if (!waiting) this.updateExitDoor(now);
         if (this.exitDoor?.appearedAt) drawExitDoor(this.ctx, this.exitDoor, now, this.getDoorAppear(now));
         drawBottles(this.ctx, this.bottles, this.user, now);
         this.gifts.forEach(gift => drawGift(this.ctx, gift, now));
         this.mines.forEach(mine => drawMine(this.ctx, mine, now));
+        this.shields.forEach(shield => drawShield(this.ctx, shield, now));
         this.droppedGuns.forEach(gun =>
             drawDroppedGun(this.ctx, gun.weapon, gun.x, gun.y, gun.angle, isInReach(gun, this.user), now));
 
@@ -1590,6 +1732,7 @@ class Game {
 
         showGameOver(this);
 
+        if (waiting) return;
         if (this.isAutoShoot) {
             this.user.shootAuto(performance.now());
         }
@@ -1677,6 +1820,7 @@ class Game {
         const MOVE_KEYS = {KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd'};
 
         const onKeyDown = e => {
+            if (self.waiting) return;   // the gun is being chosen
             const direction = MOVE_KEYS[e.code];
             if (direction && self.inPlay) {
                 self.user.enableMove(direction);   // user movement
@@ -1684,6 +1828,7 @@ class Game {
         };
 
         const onKeyPressed = e => {
+            if (self.waiting) return;
             if (e.key === ' ') {
                 self.user.reloadGun();        // reload weapon
             }
@@ -1693,6 +1838,7 @@ class Game {
                 KeyR: () => self.throwShockGrenade(),
                 KeyX: () => self.placeMine(),
                 KeyC: () => self.placeShockMine(),
+                KeyF: () => self.placeShield(),
                 KeyQ: () => self.drinkHealthBottle(),   // same as the bottle button in the HUD
             }[e.code];
             action?.();
@@ -1706,9 +1852,15 @@ class Game {
 
         // Shoot only when clicking the board, not the HUD.
         const onMouseDown = e => {
-            if (e.target.tagName !== 'CANVAS' || !self.inPlay) {
+            if (e.target.tagName !== 'CANVAS' || !self.inPlay || self.waiting) {
                 return;
             }
+            // Right button: throw a grenade at the mouse - a simple one first, electric ones when those are gone.
+            if (e.button === 2) {
+                self.throwAnyGrenade();
+                return;
+            }
+            if (e.button !== 0) return;
             const x = self.toWorldX(e.clientX), y = self.toWorldY(e.clientY);
             if (self.tryTakeBottle(x, y) || self.tryTakeGun(x, y)) {
                 return;
@@ -1748,6 +1900,9 @@ class Game {
         window.addEventListener("mousedown", onMouseDown);
         window.addEventListener("mouseup", onMouseUp);
         window.addEventListener("wheel", onWheel, {passive: false});
+        // no browser menu on the board: the right button throws grenades
+        const onContextMenu = e => e.target.tagName === 'CANVAS' && e.preventDefault();
+        window.addEventListener("contextmenu", onContextMenu);
         const onResize = () => self.resizeBoard();
         window.addEventListener("resize", onResize);
 
@@ -1769,6 +1924,7 @@ class Game {
             window.removeEventListener("mousedown", onMouseDown);
             window.removeEventListener("mouseup", onMouseUp);
             window.removeEventListener("wheel", onWheel);
+            window.removeEventListener("contextmenu", onContextMenu);
             window.removeEventListener("resize", onResize);
             clearInterval(intervalId)
         }

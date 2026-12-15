@@ -17,6 +17,7 @@ const COLOR = {
     [BOTTLE.DAMAGE]: '243, 154, 30',
     [BOTTLE.GRENADE]: '214, 224, 150',
     [BOTTLE.MINE]: '255, 211, 74',
+    [BOTTLE.SHIELD]: '120, 200, 255',
     GUN: '143, 211, 255',
 };
 

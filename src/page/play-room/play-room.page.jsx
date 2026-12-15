@@ -49,6 +49,7 @@ import {
     LineGroup,
     MoreLessWrapper,
     Overlay,
+    GunPickPanel,
     Popup,
     SettingsItemWrapper,
     StatusPanel,
@@ -67,7 +68,9 @@ import {
 } from './play-room.page.style.js'
 
 import {ReactComponent as SettingsIcon} from "../../img/icons/settings.svg";
+import {SHIELD} from "../../utils/shield";
 import GunList from "../../components/gun-list/gun-list";
+import {WEAPONS} from "../../utils/gun";
 import {game, ZOOM} from "../../utils/game";
 import {drawPortrait} from "../../utils/sprites";
 import {colors} from "../../utils/theme";
@@ -114,13 +117,13 @@ function useCurrentLevel(isRange) {
  */
 function useStartLevel(setResult) {
     const dispatch = useDispatch();
-    return level => {
+    return (level, options) => {
         game.halt();
         setResult(null);
         if (level.isMission) {
             dispatch(recordMissionAttempt({missionId: level.missionId, levelIndex: level.levelIndex}));
         }
-        game.start(level);
+        game.start(level, options);
     };
 }
 
@@ -160,9 +163,24 @@ const PlayRoomPage = ({isRange = false}) => {
         }
     };
 
+    // Before every level the player picks the gun to start with (not on the shooting range: all guns there).
+    const [pickLevel, setPickLevel] = useState(null);
     const play = nextLevel => {
+        if (nextLevel.isRange) {
+            setRunId(id => id + 1);
+            startLevel(nextLevel);
+            return;
+        }
+        // the level is on the screen but stands still: the player looks around and picks a gun
+        dispatch(setIsUserDead(false));
         setRunId(id => id + 1);
-        startLevel(nextLevel);
+        startLevel(nextLevel, {waiting: true});
+        setPickLevel(nextLevel);
+    };
+    const onPickGun = weapon => {
+        setPickLevel(null);
+        game.setUserWeapon(weapon);
+        game.go();
     };
 
     useEffect(() => {
@@ -208,6 +226,7 @@ const PlayRoomPage = ({isRange = false}) => {
                 )}
             </CanvasBoardWrapper>
             {isShowSettings && <Settings/>}
+            {pickLevel && <GunPickPopup level={pickLevel} onPick={onPickGun}/>}
             {isUserDead && !result && <TryAgainPopup level={level} onRetry={() => play(level)}/>}
             {result && (
                 <LevelCompletePopup
@@ -256,7 +275,7 @@ function useUserStats() {
     const [stats, setStats] = useState({
         health: 1, maxHealth: 1, bulletAmount: 0, weaponType: null, targetsLeft: 0,
         healthBottles: 0, isHealing: false, boostSeconds: 0, ownedGuns: '', grenades: 0, mines: 0,
-        shockGrenades: 0, shockMines: 0,
+        shockGrenades: 0, shockMines: 0, shields: 0,
     });
 
     useEffect(() => {
@@ -278,6 +297,7 @@ function useUserStats() {
                     mines: game.mineCount || 0,
                     shockGrenades: game.range ? '∞' : game.shockGrenadeCount || 0,
                     shockMines: game.shockMineCount || 0,
+                    shields: game.shieldCount || 0,
                 };
                 const changed = Object.keys(next).some(key => next[key] !== prev[key]);
                 return changed ? next : prev;
@@ -432,7 +452,7 @@ const Header = ({level, controlsDisabled}) => {
 
 /** Grenades, then mines: a column in the bottom left corner, each with its key and damage tag. */
 const ExplosivesDock = () => {
-    const {grenades, mines, shockGrenades, shockMines} = useUserStats();
+    const {grenades, mines, shockGrenades, shockMines, shields} = useUserStats();
     return (
         <ExplosivesDockWrapper>
             <ExplosiveColumn>
@@ -467,9 +487,27 @@ const ExplosivesDock = () => {
                 </ExplosiveCounter>
                 <ExplosiveDamage title={SHOCK_MINE_TITLE}>{shockLabel(SHOCK_MINE)}</ExplosiveDamage>
             </ExplosiveColumn>
+            <ExplosiveColumn>
+                <ExplosiveCounter $empty={!shields} title={SHIELD_TITLE}>
+                    <ShieldIcon/>
+                    <span>×{shields}</span>
+                    <kbd>F</kbd>
+                </ExplosiveCounter>
+                <ExplosiveDamage title={SHIELD_TITLE}>{SHIELD.health} HP · {SHIELD.life / 1000}s</ExplosiveDamage>
+            </ExplosiveColumn>
         </ExplosivesDockWrapper>
     );
 };
+
+const SHIELD_TITLE = `Shield: press F to set a half circle in front of you, facing the mouse. `
+    + `It stops shots and blasts from outside, has ${SHIELD.health} HP and drains over ${SHIELD.life / 1000}s`;
+
+const ShieldIcon = () => (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M3 13 A8 8 0 0 1 17 13" fill="none" stroke="#78c8ff" strokeWidth="3" strokeLinecap="round"/>
+        <circle cx="10" cy="14" r="2" fill="currentColor"/>
+    </svg>
+);
 
 const PauseIcon = () => (
     <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -759,6 +797,20 @@ const SettingsItem = ({is, label, onClick}) => {
     )
 }
 
+/** Before a level, on top of the screen: the guns the player has at its start, in one row like the gun bar.
+ *  One click picks one and starts the level. */
+const GunPickPopup = ({level, onPick}) => {
+    const owned = level.isMission ? level.startGuns : WEAPONS.map(weapon => weapon.type);
+    return (
+        <Overlay $top>
+            <GunPickPanel>
+                <span>CHOOSE YOUR GUN</span>
+                <GunList ownedGuns={owned} levelGuns={new Set(owned)} onPick={onPick}/>
+            </GunPickPanel>
+        </Overlay>
+    );
+};
+
 const TryAgainPopup = ({level, onRetry}) => {
     let navigate = useNavigate();
     const dispatch = useDispatch();
@@ -779,6 +831,47 @@ const TryAgainPopup = ({level, onRetry}) => {
         </Overlay>
     )
 }
+
+/** Falling confetti over the whole screen (mission complete). Does not catch clicks. */
+const Confetti = () => {
+    const ref = React.useRef(null);
+    React.useEffect(() => {
+        const canvas = ref.current;
+        const ctx = canvas.getContext('2d');
+        const colors = ['#f4c542', '#e0332b', '#3fa7ff', '#7ad36b', '#ff7ae0', '#ffffff', '#ff9a2e'];
+        let w, h, frame;
+        const resize = () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; };
+        resize();
+        window.addEventListener('resize', resize);
+        const piece = (top) => ({
+            x: Math.random() * w, y: top ? -20 - Math.random() * h : Math.random() * h,
+            size: 6 + Math.random() * 8, vy: 1.5 + Math.random() * 3, vx: -1 + Math.random() * 2,
+            angle: Math.random() * Math.PI, spin: -0.2 + Math.random() * 0.4,
+            sway: Math.random() * Math.PI * 2, color: colors[Math.floor(Math.random() * colors.length)],
+        });
+        const pieces = Array.from({length: 220}, () => piece(true));
+        const tick = () => {
+            ctx.clearRect(0, 0, w, h);
+            pieces.forEach((c, i) => {
+                c.sway += 0.05;
+                c.x += c.vx + Math.sin(c.sway);
+                c.y += c.vy;
+                c.angle += c.spin;
+                if (c.y > h + 20) pieces[i] = {...piece(false), y: -20};
+                ctx.save();
+                ctx.translate(c.x, c.y);
+                ctx.rotate(c.angle);
+                ctx.fillStyle = c.color;
+                ctx.fillRect(-c.size / 2, -c.size / 4, c.size, c.size / 2 * (0.4 + Math.abs(Math.sin(c.sway))));
+                ctx.restore();
+            });
+            frame = requestAnimationFrame(tick);
+        };
+        tick();
+        return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resize); };
+    }, []);
+    return <canvas ref={ref} style={{position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 1000}}/>;
+};
 
 const formatTime = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
@@ -803,11 +896,14 @@ const LevelCompletePopup = ({level, result, onRetry, onNext}) => {
                     </tbody>
                 </ResultTable>
                 <ButtonRow>
-                    <GameButton onClick={() => navigate(missionUrl(level.missionId))}>ROADMAP</GameButton>
-                    <GameButton onClick={onRetry}>RETRY</GameButton>
-                    {hasNext && <GameButton $primary onClick={onNext}>NEXT</GameButton>}
+                    {hasNext ? <>
+                        <GameButton onClick={() => navigate(missionUrl(level.missionId))}>ROADMAP</GameButton>
+                        <GameButton onClick={onRetry}>RETRY</GameButton>
+                        <GameButton $primary onClick={onNext}>NEXT</GameButton>
+                    </> : <GameButton $primary onClick={() => navigate(missionUrl(level.missionId))}>END</GameButton>}
                 </ButtonRow>
             </Popup>
+            {!hasNext && <Confetti/>}
         </Overlay>
     )
 }

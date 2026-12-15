@@ -10,6 +10,8 @@
  */
 import {FONT_FAMILY} from './theme';
 
+import {drawShieldLoot} from './shield';
+
 export const PICKUP_REACH = 110;   // px - how close the player must be to take a bottle
 const CLICK_RADIUS = 26;           // px - clickable area around the bottle
 export const AUTO_PICKUP_REACH = 55;   // px - health bottles, grenades and mines are taken this close
@@ -19,13 +21,14 @@ export const BOTTLE = {
     DAMAGE: 'DAMAGE',
     GRENADE: 'GRENADE',   // loot: count grenades
     MINE: 'MINE',         // loot: count mines
+    SHIELD: 'SHIELD',     // loot: the shield a gangster did not use
 };
 
 // What a killed gangster leaves (besides his gun)
 const LOOT_HEALTH_CHANCE = 0.35;
 const LOOT_MINE_CHANCE = 0.25;
 // spots around the body (the gun lies at +18, +10)
-const LOOT_SPOTS = [[-30, -14], [-26, 24], [6, -34]];
+const LOOT_SPOTS = [[-30, -14], [-26, 24], [6, -34], [-4, 34]];
 
 export const DAMAGE_BOOST = 2;            // damage multiplier
 export const DAMAGE_BOOST_TIME = 20000;   // ms of play time
@@ -36,12 +39,14 @@ const LOOK = {
     [BOTTLE.DAMAGE]: {liquid: '#f39a1e', text: 'DAMAGE x2', textColor: '#f39a1e', label: 'bolt'},
     [BOTTLE.GRENADE]: {textColor: '#f6e9cf'},
     [BOTTLE.MINE]: {textColor: '#f6e9cf'},
+    [BOTTLE.SHIELD]: {textColor: '#78c8ff'},
 };
 
 /** Floating text after taking a pickup: "+2 GRENADES", "+1 MINE"... */
 export function pickupText({type, count = 1}) {
     if (type === BOTTLE.GRENADE) return `+${count} GRENADE${count > 1 ? 'S' : ''}`;
     if (type === BOTTLE.MINE) return `+${count} MINE${count > 1 ? 'S' : ''}`;
+    if (type === BOTTLE.SHIELD) return `+${count} SHIELD${count > 1 ? 'S' : ''}`;
     return LOOK[type].text;
 }
 
@@ -54,6 +59,7 @@ export function dropLoot(enemy) {
     if (Math.random() < LOOT_HEALTH_CHANCE) loot.push({type: BOTTLE.HEALTH, count: 1});
     if (enemy.grenadeCount > 0) loot.push({type: BOTTLE.GRENADE, count: enemy.grenadeCount});
     if (Math.random() < LOOT_MINE_CHANCE) loot.push({type: BOTTLE.MINE, count: 1});
+    if (enemy.shieldCount > 0) loot.push({type: BOTTLE.SHIELD, count: enemy.shieldCount});   // he did not use it
     return loot.map((item, i) => ({
         ...item,
         x: enemy.x + LOOT_SPOTS[i][0],
@@ -155,7 +161,7 @@ export function drawBottle(ctx, {x, y, type, count}, now, inReach) {
     const bob = Math.sin(now / 300 + x) * 2;
     ctx.save();
     ctx.translate(x, y);
-    if (type === BOTTLE.GRENADE || type === BOTTLE.MINE) {
+    if (type === BOTTLE.GRENADE || type === BOTTLE.MINE || type === BOTTLE.SHIELD) {
         drawLootItem(ctx, type, count, now, inReach, bob);
         ctx.restore();
         return;
@@ -261,7 +267,9 @@ function drawLootItem(ctx, type, count, now, inReach, bob) {
     ctx.translate(0, bob);
     ctx.lineWidth = 2;
     ctx.strokeStyle = OUTLINE;
-    if (type === BOTTLE.GRENADE) {
+    if (type === BOTTLE.SHIELD) {
+        drawShieldLoot(ctx);
+    } else if (type === BOTTLE.GRENADE) {
         // olive body with grooves, grey fuse cap and the ring
         ctx.beginPath();
         ctx.ellipse(0, 2, 7.5, 9, 0, 0, Math.PI * 2);

@@ -129,6 +129,17 @@ export const Overlay = styled.div`
     align-items: center;
     justify-content: center;
     background: rgba(20, 41, 43, 0.55);
+
+    ${p => p.$top && css`
+        align-items: flex-start;   // on top of the screen, under the header
+        padding-top: 60px;
+        background: none;          // the level shows through
+        pointer-events: none;      // the mouse still turns the player
+
+        & > * {
+            pointer-events: auto;
+        }
+    `}
 `;
 
 export const Popup = styled.div`
@@ -799,4 +810,17 @@ export const RangeCollapsed = styled.button`
     font-size: 16px;
     color: ${colors.cream};
     cursor: pointer;
+`;
+
+/** Gun choice before a level: a small panel on top of the screen holding one row of gun slots. */
+export const GunPickPanel = styled.div`
+    ${panel};
+    ${displayFont};
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px 10px;
+    color: ${colors.cream};
+    font-size: 18px;
 `;

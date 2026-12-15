@@ -54,8 +54,9 @@ function ShootModeSwitch() {
 /**
  * Header gun slots + fire mode switcher. Clicking a slot (or pressing 1-9, 0) gives the player that gun.
  * Mission levels: only guns of this level are shown (levelGuns), the ones not taken yet are locked.
+ * onPick: pick mode (the gun choice before a level) - a click calls onPick(weapon), no fire mode switch.
  */
-export default function GunList({weaponType, bulletAmount, ownedGuns = [], levelGuns = null}) {
+export default function GunList({weaponType, bulletAmount, ownedGuns = [], levelGuns = null, onPick = null}) {
     return (
         <Wrapper>
             {WEAPONS.map((weapon, index) => {
@@ -78,7 +79,7 @@ export default function GunList({weaponType, bulletAmount, ownedGuns = [], level
                                 ? `${weapon.name}: kill a gangster with this gun and take it`
                                 : `${weapon.name} (key ${(index + 1) % 10}) · ${stats}`}
                             onMouseDown={e => e.preventDefault()}
-                            onClick={() => game.setUserWeapon(weapon)}
+                            onClick={() => onPick ? onPick(weapon) : game.setUserWeapon(weapon)}
                         >
                             <KeyHint>{isLocked ? '🔒' : (index + 1) % 10}</KeyHint>
                             <Icon/>
@@ -90,7 +91,7 @@ export default function GunList({weaponType, bulletAmount, ownedGuns = [], level
                     </SlotColumn>
                 );
             })}
-            <ShootModeSwitch/>
+            {!onPick && <ShootModeSwitch/>}
         </Wrapper>
     )
 }

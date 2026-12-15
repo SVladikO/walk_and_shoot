@@ -79,6 +79,14 @@ export default class Bullet {
                 game.hitBlock(this.lastX, this.lastY, style.bullet.radius, this.damage);
             }
             this.isDead = _isOnBlock || _isOutOfX || _isOutY;
+
+            // a shield stops any shot from outside it and loses the shot's damage (a rocket blows up on it)
+            const shield = !this.isDead && game.shieldAt(this.lastX, this.lastY, this.startX, this.startY);
+            if (shield) {
+                game.hitShield(shield, this.damage);
+                this.isDead = true;
+                return;
+            }
         }
 
         //For UNIT bullet check does it kick USER

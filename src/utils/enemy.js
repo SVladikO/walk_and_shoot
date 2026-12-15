@@ -293,6 +293,7 @@ export class Enemy extends Unit {
         this.grenadeCount = config.isAnimal || this.isUnarmed ? 0
             : ENEMY_GRENADES[0] + Math.floor(Math.random() * (ENEMY_GRENADES[1] - ENEMY_GRENADES[0] + 1));
         this.nextGrenadeAt = 0;
+        this.shieldCount = config.isAnimal || this.isUnarmed ? 0 : 1;   // one shield, set in a fight (see tryPlaceShield)
         this.enemyMines = config.isAnimal || this.isUnarmed || Math.random() >= MINE_CARRY_CHANCE ? 0 : 1;
         this.shockMine = Math.random() < SHOCK_MINE_SHARE;
         this.nextMineAt = performance.now() + MINE_THINK_TIME * (1 + Math.random());
@@ -424,6 +425,7 @@ export class Enemy extends Unit {
             return;
         }
         this.provoked = true;
+        this.lastHurtAt = performance.now();   // under fire: time for the shield
         this.becomeAlert(performance.now());
         this.lastSeen = {x: game.user.x, y: game.user.y};
         this.lastSeenAt = performance.now();
@@ -585,6 +587,7 @@ export class Enemy extends Unit {
                     if (runs && distance > this.config.range) {
                         heading = this.goTo(user.x, user.y, this.config.chaseSpeed, now, true);
                     }
+                    this.tryPlaceShield(now, distance);
                     if (!this.tryThrowGrenade(now, distance)) this.tryShoot(now, distance, angleToUser);
                 }
             } else {
@@ -1051,6 +1054,18 @@ export class Enemy extends Unit {
         if (Math.random() >= chance || !game.canPlaceEnemyMine(this.x, this.y)) return;
         game.placeEnemyMine(this, this.shockMine);
         this.enemyMines -= 1;
+    }
+
+    /**
+     * In a gunfight with the player (seen, within its gun's range, and shot at or close): set the shield
+     * facing the player and hide behind it. Once per level.
+     */
+    tryPlaceShield(now, distance) {
+        if (this.shieldCount <= 0 || distance > (this.config.range || 500)) return;
+        const underFire = now - (this.lastHurtAt || 0) < 3000;
+        if (!underFire && distance > 260) return;
+        game.placeEnemyShield(this);
+        this.shieldCount -= 1;
     }
 
     /** Sometimes throw a grenade at the player it sees (not too close, within throwing range). */
