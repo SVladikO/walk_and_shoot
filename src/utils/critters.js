@@ -610,7 +610,8 @@ export class Critters {
     explode(x, y, radius, damageAt, attacker, onDamage = null) {
         this.list.forEach(critter => {
             if (critter.isDead()) return;
-            const distance = Math.hypot(critter.x - x, critter.y - y);
+            // from the blast to the edge of its body: a damage ring that touches it counts
+            const distance = Math.max(0, Math.hypot(critter.x - x, critter.y - y) - (critter.radius || 0));
             if (distance > radius) return;
             const damage = damageAt(distance);
             critter.health -= damage;

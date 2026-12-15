@@ -7,7 +7,7 @@ let enemyCounter = 0;
 // Skin is independent from the weapon: any look can carry any gun.
 const nextEnemySkin = () => ENEMY_SKINS[enemyCounter++ % ENEMY_SKINS.length];
 
-export const getUser = (startX, startY, weapon = weapon_gun1, health = 80) =>
+export const getUser = (startX, startY, weapon = weapon_gun1, health = 60) =>
     new Unit(startX, startY, health, UNIT_TYPE.USER, weapon, 'nomad')
 
 export const getUnit = (startX, startY, health, weapon, skin, isRandomWalkEnable) =>

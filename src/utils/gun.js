@@ -219,7 +219,7 @@ export const weapon_laser = {
     reloadBulletAmount: 8,
     maxDistance: 1400,
     soundDistance: 250, // enemies hear the shot this far (a wall between: 3 times less)
-    damage: 60,
+    damage: 40,
     bulletSpeed: 3,
     sound: {
         reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
@@ -231,21 +231,21 @@ export const weapon_laser = {
     shoot: (angle, getBullet) => ([getBullet(angle)]),
 }
 
-// Weaker copies for enemies: the same guns (same type, so they drop the real one),
-// but tuned so a burst or a rocket does not kill the player at once.
-export const enemy_pistol = {...weapon_gun1, damage: 2};
-export const enemy_ak47 = {...weapon_gun2, damage: 3};
-export const enemy_shotgun = {...weapon_gun3, damage: 2.5};
-export const enemy_plasma = {...weapon_gun4, damage: 4, freezeTime: 0};
-export const enemy_revolver = {...weapon_revolver, damage: 3};
-export const enemy_machine_gun = {...weapon_machine_gun, damage: 2};
-export const enemy_flamethrower = {...weapon_flamethrower, damage: 0.3, burnTime: 0};
-export const enemy_sniper = {...weapon_sniper, damage: 9};
-export const enemy_rocket = {...weapon_rocket, damage: 10, splash: {radius: 85, damage: 8, soundDistance: 800}};
+// Enemy guns: exactly the player's guns. A gun does the same damage whoever holds it,
+// so the player and a gangster have the same chance to kill each other with it.
+export const enemy_pistol = weapon_gun1;
+export const enemy_ak47 = weapon_gun2;
+export const enemy_shotgun = weapon_gun3;
+export const enemy_plasma = weapon_gun4;
+export const enemy_revolver = weapon_revolver;
+export const enemy_machine_gun = weapon_machine_gun;
+export const enemy_flamethrower = weapon_flamethrower;
+export const enemy_sniper = weapon_sniper;
+export const enemy_rocket = weapon_rocket;
+export const enemy_laser = weapon_laser;
 
 /** How far a shot is heard: full distance in the open, a third through walls. */
 export const WALL_SOUND_FACTOR = 1 / 3;
-export const enemy_laser = {...weapon_laser, damage: 6};
 
 export const getWeaponByType = type => WEAPONS.find(weapon => weapon.type === type);
 

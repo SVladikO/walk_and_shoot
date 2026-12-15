@@ -414,7 +414,7 @@ export const LevelBanner = styled.div`
     ${displayFont};
     position: absolute;
     bottom: 16px;
-    left: 110px;   // right of the grenades and mines column
+    left: 6px;
     z-index: 2;
     max-width: min(280px, calc(100vw - 40px));
     padding: 6px 14px 7px;
@@ -557,11 +557,11 @@ export const ExplosiveCounter = styled.div`
     }
 `;
 
-/** Grenades and mines, one under the other, in the bottom left corner of the board. */
+/** Grenades and mines, one under the other, in the top right corner: under the settings button. */
 export const ExplosivesDockWrapper = styled.div`
     position: absolute;
-    left: 6px;
-    bottom: 16px;
+    top: 53px;      // under the header row (MENU / pause is its tallest item) with a 6px gap
+    right: 6px;     // right edges in line with the settings button
     z-index: 1;
     display: flex;
     flex-direction: column;

@@ -1,4 +1,5 @@
 import {isBlockSeen, isUnutVisiable, showGameOver,} from "./utils";
+import {style} from './settings';
 import {getUser} from "./constructors";
 import {getScreen} from './screen';
 import {themedSkin} from "./sprites";
@@ -80,6 +81,14 @@ const distanceFromBorder = SCREEN_MARGIN * 3;   // px of empty land around the m
 const PLASMA_FREEZE_TIME = weapon_gun4.freezeTime;
 const HIT_MARK_TIME = 1500;  // ms a hit direction mark stays around the player
 const ENEMY_STEP_HEAR_DISTANCE = 50;   // px - the player hears an enemy soldier's steps only this close
+/**
+ * Distance from a blast to the nearest edge of a body (0 when the blast is on it).
+ * Blast damage rings count from there: a ring that touches the body deals its damage.
+ */
+const blastGap = (unit, x, y, bodyRadius) => Math.max(0, Math.hypot(unit.x - x, unit.y - y) - bodyRadius);
+const userBody = () => style.user.dorRadius;
+const enemyBody = enemy => enemy.config?.hitRadius ?? enemy.radius ?? 0;
+
 const BLOCK_HEALTH = 120;  // wall health: every bullet takes its damage, at 0 the wall falls apart
 
 /** Camera zoom: < 1 shows more of the map. Kept between visits. */
@@ -1251,7 +1260,7 @@ class Game {
         this.addMapDecal(around(x, y, radius * 1.5), ctx => drawScorch(ctx, x, y, radius));
         // Own grenades and mines hurt the player too (selfDamage share).
         if (ownerType === UNIT_TYPE.USER && selfDamage > 0 && !this.user.isDead()) {
-            const distance = Math.hypot(this.user.x - x, this.user.y - y);
+            const distance = blastGap(this.user, x, y, userBody());
             if (distance <= radius) {
                 this.hurtUser(damageAt(distance) * selfDamage);
             }
@@ -1262,12 +1271,12 @@ class Game {
         // Enemy rockets hurt the player, player rockets hurt enemies; grenades (hurtsAll) hurt both.
         if (ownerType === UNIT_TYPE.UNIT) {
             this.critters.onNoise(x, y, soundDistance);
-            const distance = Math.hypot(this.user.x - x, this.user.y - y);
+            const distance = blastGap(this.user, x, y, userBody());
             if (distance <= radius && !this.user.isDead()) {
                 this.hurtUser(damageAt(distance), {x, y});
             }
             this.enemies.forEach(enemy => {
-                const distance = Math.hypot(enemy.x - x, enemy.y - y);
+                const distance = blastGap(enemy, x, y, enemyBody(enemy));
                 // an enemy's rocket hurts animals too; a grenade (hurtsAll) everyone
                 if (enemy.isDead() || distance > radius || (!hurtsAll && !enemy.isAnimal)) return;
                 enemy.health -= damageAt(distance);
@@ -1280,7 +1289,7 @@ class Game {
             return;
         }
         this.enemies.forEach(enemy => {
-            const distance = Math.hypot(enemy.x - x, enemy.y - y);
+            const distance = blastGap(enemy, x, y, enemyBody(enemy));
             if (enemy.isDead() || distance > radius) return;
             const damage = damageAt(distance) * multiplier;
             enemy.health -= damage;
@@ -1320,14 +1329,14 @@ class Game {
 
         const user = this.user;
         if (!user.isDead()) {
-            const distance = Math.hypot(user.x - x, user.y - y);
+            const distance = blastGap(user, x, y, userBody());
             if (distance <= radius) {
                 arcTo(user.x, user.y);
                 this.hurtUser(damageAt(distance) * (byUser ? selfDamage : 1), byUser ? null : {x, y});
             }
         }
         this.enemies.forEach(enemy => {
-            const distance = Math.hypot(enemy.x - x, enemy.y - y);
+            const distance = blastGap(enemy, x, y, enemyBody(enemy));
             if (enemy.isDead() || distance > radius) return;
             arcTo(enemy.x, enemy.y);
             const damage = damageAt(distance) * (byUser ? this.getDamageMultiplier() : 1);
@@ -1341,7 +1350,7 @@ class Game {
             }
         });
         this.critters.list.forEach(critter => {
-            if (critter.isDead() || Math.hypot(critter.x - x, critter.y - y) > radius) return;
+            if (critter.isDead() || blastGap(critter, x, y, critter.radius || 0) > radius) return;
             arcTo(critter.x, critter.y);
             critter.shockedUntil = now + stunTime;   // raccoons, wolves and rats are stunned too
         });
