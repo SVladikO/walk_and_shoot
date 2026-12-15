@@ -18,9 +18,22 @@ export const URL = {
 
 export const missionUrl = missionId => `/mission/${missionId}`;
 
+/**
+ * The folder the game is served from, e.g. '/external/walker2' - the routes above are inside it.
+ *  - a build for a folder (PUBLIC_URL=/external/walker2 npm run build): that folder,
+ *  - a plain build (homepage "."): the folder its main script came from, so it runs from any folder,
+ *  - the dev server: the site root.
+ */
+function routerBasename() {
+    const publicUrl = process.env.PUBLIC_URL || '';
+    if (publicUrl.startsWith('/')) return publicUrl.replace(/\/$/, '');
+    const script = document.querySelector('script[src*="/static/js/main."]');
+    return script ? new URL(script.src).pathname.replace(/\/static\/js\/[^/]*$/, '') : '';
+}
+
 function App() {
     return (
-        <BrowserRouter>
+        <BrowserRouter basename={routerBasename()}>
             <Routes>
                 <Route path={URL.PLAY_ROOM} element={<PlayRoomPage key="play"/>}/>
                 <Route path={URL.MENU} element={<MenuPage/>}/>

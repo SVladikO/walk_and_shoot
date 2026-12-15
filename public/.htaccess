@@ -1,6 +1,9 @@
-<ifModule mod_rewrite.c>
-    RewriteEngine On
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule (.*) index.html [QSA,L]
-</ifModule>
+# Apache: every page link of the game (/play, /mission/..., /sounds) opens its index.html - the game picks the page.
+# Works in any folder (the site root or e.g. /external/walker2/): the paths are relative to this file's folder.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>

@@ -11,8 +11,8 @@ export const weapon_gun1 = {
     soundDistance: 350, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 5,
     sound: {
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun1_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun1_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -31,8 +31,8 @@ export const weapon_gun2 = {
     soundDistance: 550, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 8,
     sound: {
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun2_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun2_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -66,8 +66,8 @@ export const weapon_gun3 = {
     soundDistance: 500, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 4,   // for each pellet
     sound: {
-        reload: './sound/gun3_recharge.mp3',
-        shoot: './sound/gun3_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun3_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun3_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -96,8 +96,8 @@ export const weapon_gun4 = {
     bulletSpeed: 0.75, // plasma orbs fly a bit slower, so they are easy to see
     sound: {
         // no dedicated plasma sounds yet
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun2_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun2_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -117,8 +117,8 @@ export const weapon_sniper = {
     damage: 33,
     bulletSpeed: 2,
     sound: {
-        reload: './sound/gun3_recharge.mp3',
-        shoot: './sound/gun3_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun3_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun3_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -137,8 +137,8 @@ export const weapon_machine_gun = {
     soundDistance: 600, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 22,
     sound: {
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun2_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun2_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -159,8 +159,8 @@ export const weapon_rocket = {
     bulletSpeed: 0.6,
     splash: {radius: 85, damage: 18, soundDistance: 800, label: 'Rocket blast'},  // explosion: full damage in the middle, half at the edge
     sound: {
-        reload: './sound/gun3_recharge.mp3',
-        shoot: './sound/gun3_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun3_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun3_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -179,8 +179,8 @@ export const weapon_revolver = {
     soundDistance: 450, // enemies hear the shot this far (a wall between: 3 times less)
     damage: 8,
     sound: {
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun1_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun1_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -201,8 +201,8 @@ export const weapon_flamethrower = {
     burnTime: 1500,    // a hit sets the enemy on fire (fire + smoke) for 1.5s
     bulletSpeed: 0.8,
     sound: {
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun2_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun2_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,
@@ -222,8 +222,8 @@ export const weapon_laser = {
     damage: 60,
     bulletSpeed: 3,
     sound: {
-        reload: './sound/gun1_recharge.mp3',
-        shoot: './sound/gun2_shoot.mp3',
+        reload: `${process.env.PUBLIC_URL}/sound/gun1_recharge.mp3`,
+        shoot: `${process.env.PUBLIC_URL}/sound/gun2_shoot.mp3`,
     },
     bulletDeadRadius: 15,
     distanceStep: 2,

@@ -185,7 +185,7 @@ export class Unit {
 
         //Empty gun sound for no bullets.
         if (this.bulletAmount <= 0 && this.unitType === UNIT_TYPE.USER) {
-            playSound('./sound/gun-empty.mp3', 0.4)
+            playSound(`${process.env.PUBLIC_URL}/sound/gun-empty.mp3`, 0.4)
             return;
         }
 
